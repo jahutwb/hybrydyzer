@@ -218,3 +218,122 @@ def test_attach_token_alignment_to_span_candidate_uses_dictionary_match_for_toda
     assert span_candidate.child_alignment_artifact.candidates[0].target_surface_text == "dnes"
     assert span_candidate.child_alignment_artifact.candidates[0].score_components["dictionary_match_score"] == 1.0
     assert 0.75 <= span_candidate.child_alignment_artifact.candidates[0].alignment_confidence < 1.0
+
+
+def test_attach_token_alignment_to_span_candidate_rewards_negation_polarity_match() -> None:
+    source_sentence = AnalyzedSentence(
+        index=1,
+        text="nie podpalił",
+        char_start=0,
+        char_end=len("nie podpalił"),
+        tokens=(
+            AnalyzedToken(
+                1,
+                1,
+                "nie",
+                "nie",
+                "PART",
+                0,
+                3,
+                2,
+                "advmod",
+                morph_features={},
+                polarity="neg",
+            ),
+            AnalyzedToken(
+                1,
+                2,
+                "podpalił",
+                "podpalić",
+                "VERB",
+                4,
+                12,
+                None,
+                "root",
+                morph_features={},
+                polarity="neg",
+            ),
+        ),
+    )
+    target_sentence = AnalyzedSentence(
+        index=1,
+        text="nezapálil zapálil",
+        char_start=0,
+        char_end=len("nezapálil zapálil"),
+        tokens=(
+            AnalyzedToken(
+                1,
+                1,
+                "nezapálil",
+                "zapálit",
+                "VERB",
+                0,
+                10,
+                None,
+                "root",
+                morph_features={"Polarity": "Neg"},
+                polarity="neg",
+            ),
+            AnalyzedToken(
+                1,
+                2,
+                "zapálil",
+                "zapálit",
+                "VERB",
+                11,
+                18,
+                None,
+                "conj",
+                morph_features={"Polarity": "Pos"},
+                polarity="pos",
+            ),
+        ),
+    )
+    span_candidate = AlignmentCandidate(
+        candidate_id="span-neg",
+        candidate_type="span",
+        source_unit_ids=["sp-s-neg"],
+        target_unit_ids=["tp-s-neg"],
+        source_span=CharacterSpan(char_start=0, char_end=12),
+        target_span=CharacterSpan(char_start=0, char_end=18),
+        alignment_confidence=0.9,
+        score_components={"total_score": 0.9},
+        source_surface_text="nie podpalił",
+        target_surface_text="nezapálil zapálil",
+        source_lemmas=[],
+        target_lemmas=[],
+    )
+    dictionary = BilingualLemmaDictionary(
+        dictionary_id="pl-cs-test-neg",
+        source_lang="pl",
+        target_lang="cs",
+        entries={
+            "podpalić": LemmaTranslationEntry(source_lemma="podpalić", target_lemmas=["zapálit"]),
+        },
+    )
+
+    attach_token_alignment_to_span_candidate(
+        span_candidate,
+        source_sentence=source_sentence,
+        target_sentence=target_sentence,
+        embedding_backend=FakeEmbeddingBackend(
+            {
+                ("podpalił", "nezapálil"): 0.84,
+                ("podpalił", "zapálil"): 0.90,
+            }
+        ),
+        config=TokenAlignerConfig(
+            min_token_alignment_confidence=0.0,
+            forward_matcher=DictionaryMatcher(dictionary),
+        ),
+    )
+
+    assert span_candidate.child_alignment_artifact is not None
+    by_target = {
+        candidate.target_surface_text: candidate
+        for candidate in span_candidate.child_alignment_artifact.candidates
+        if candidate.source_surface_text == "podpalił"
+    }
+    assert by_target["nezapálil"].score_components["negation_polarity_match"] == 1.0
+    assert by_target["zapálil"].score_components["negation_polarity_match"] == 0.0
+    assert by_target["nezapálil"].alignment_confidence > by_target["zapálil"].alignment_confidence

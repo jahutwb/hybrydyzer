@@ -21,6 +21,8 @@ class TokenAlignerConfig:
     min_semantic_similarity: float = 0.75
     content_pos: frozenset[str] = _DEFAULT_CONTENT_POS
     forward_matcher: DictionaryMatcher | None = None
+    negation_match_bonus: float = 0.12
+    negation_mismatch_penalty: float = 0.12
 
 
 def attach_token_alignment_to_span_candidate(
@@ -152,13 +154,24 @@ def _score_token_pair(
         and source_token.pos == target_token.pos
     ):
         lexical_match_score = 0.9
-    total_score = 0.7 * lexical_match_score + 0.15 * form_similarity + 0.15 * semantic_similarity
+    negation_polarity_match = _negation_polarity_match(source_token, target_token)
+    total_score = (
+        0.62 * lexical_match_score
+        + 0.13 * form_similarity
+        + 0.13 * semantic_similarity
+        + config.negation_match_bonus * max(negation_polarity_match, 0.0)
+        - config.negation_mismatch_penalty * max(-negation_polarity_match, 0.0)
+    )
+    if dictionary_match_score == 1.0 and negation_polarity_match >= 0.0:
+        total_score = max(total_score, config.min_token_alignment_confidence + 0.01)
     return {
         "dictionary_match_score": dictionary_match_score,
         "dictionary_match_kind_score": dictionary_match_score,
         "lexical_match_score": lexical_match_score,
         "form_similarity": form_similarity,
         "embedding_similarity": semantic_similarity,
+        "negation_polarity_match": max(negation_polarity_match, 0.0),
+        "negation_polarity_conflict": max(-negation_polarity_match, 0.0),
         "total_score": total_score,
     }
 
@@ -184,3 +197,13 @@ def _bigrams(text: str) -> set[str]:
 
 def _token_unit_id(base_id: str, token: AnalyzedToken) -> str:
     return f"{base_id}#tok-{token.token_index:04d}"
+
+
+def _negation_polarity_match(source_token: AnalyzedToken, target_token: AnalyzedToken) -> float:
+    source_polarity = source_token.polarity
+    target_polarity = target_token.polarity
+    if source_polarity is None or target_polarity is None:
+        return 0.0
+    if source_polarity == target_polarity:
+        return 1.0
+    return -1.0

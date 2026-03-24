@@ -37,6 +37,8 @@ Core ma nadal pozostać ogólny dla `source_lang -> target_lang`.
   - POS
   - relacje zależności
   - indeks head tokenu
+  - cechy morfologiczne
+  - tokenową polaryzację negacji
 
 To jest podstawa zarówno dla `lexical_coverage`, jak i dla głębszego alignmentu `sentence -> span -> token`.
 
@@ -101,6 +103,7 @@ To jest ważne dla downstream, żeby:
 - Jest wykonywany wewnątrz już dopasowanego `span`.
 - Jest głównie leksykalny.
 - Korzysta ze słownika lemma↔lemma, podobieństwa formy i embeddingów.
+- Uwzględnia też zgodność polaryzacji negacji.
 - Poprawne słownikowe match-e nie są już sztucznie spłaszczane do `1.0`.
 - Score tokenowy ma teraz zachowywać informację o jakości dopasowania.
 - `span -> token` nie schodzi już dla całego repertuaru spanów.
@@ -126,6 +129,10 @@ Ważne:
 
 - `dzisiaj -> dnes` dostaje pełny `dictionary_match_score = 1.0`.
 - Końcowy score tokenowy nie ma już ukrywać różnic między tymi parami.
+- Konflikt polaryzacji ma obniżać score, a zgodność negacji ma go podnosić.
+- Dla `pl-cs` trzeba utrzymywać dwie drogi wykrywania negacji:
+  - cechy morfologiczne z `Stanza`
+  - fallback powierzchniowy dla `pl` typu `nie + VERB`
 
 ## Najważniejsze decyzje merytoryczne
 
@@ -137,6 +144,7 @@ Ważne:
 6. `soft_cognate` nie dopisuje nic do słownika; jest tylko fallbackiem kontrolowanym przez podobieństwo formy i semantyki.
 7. Dla idiomów nie wymuszamy sztucznego alignmentu słowo-w-słowo, jeśli lepiej działa większy `span`.
 8. Na etapie `span` nie odcinamy jeszcze agresywnie kandydatów tylko dlatego, że nie są top-1; to późniejszy problem hybrydyzatora.
+9. Polaryzacja negacji należy do sygnałów alignmentu; `nie podpalił -> nezapálil` powinno być preferowane nad `podpalił -> nezapálil`.
 
 ## Co zostało sprawdzone ręcznie
 

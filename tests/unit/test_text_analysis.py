@@ -14,6 +14,7 @@ class _FakeWord:
         end_char: int,
         head: int,
         deprel: str,
+        feats: str | None = None,
     ) -> None:
         self.text = text
         self.lemma = lemma
@@ -22,6 +23,7 @@ class _FakeWord:
         self.end_char = end_char
         self.head = head
         self.deprel = deprel
+        self.feats = feats
 
 
 class _FakeSentence:
@@ -80,3 +82,54 @@ def test_stanza_analysis_backend_caches_full_analysis_by_lang_and_text() -> None
     assert first.tokens[0].lemma == "dobry"
     assert first.tokens[0].head_token_index == 2
     assert first.tokens[1].dependency_label == "root"
+
+
+def test_stanza_analysis_backend_extracts_negation_polarity_from_morph_features() -> None:
+    backend = StanzaAnalysisBackend(use_gpu=False)
+
+    def fake_pipeline(_: str) -> _FakeDocument:
+        return _FakeDocument(
+            [
+                _FakeSentence(
+                    "On nezapálil chrám.",
+                    [
+                        _FakeWord(
+                            "On",
+                            "on",
+                            "PRON",
+                            start_char=0,
+                            end_char=2,
+                            head=2,
+                            deprel="nsubj",
+                        ),
+                        _FakeWord(
+                            "nezapálil",
+                            "zapálit",
+                            "VERB",
+                            start_char=3,
+                            end_char=13,
+                            head=0,
+                            deprel="root",
+                            feats="Mood=Ind|Number=Sing|Person=3|Polarity=Neg|Tense=Past|VerbForm=Fin|Voice=Act",
+                        ),
+                        _FakeWord(
+                            "chrám",
+                            "chrám",
+                            "NOUN",
+                            start_char=14,
+                            end_char=19,
+                            head=2,
+                            deprel="obj",
+                        ),
+                    ],
+                )
+            ]
+        )
+
+    backend._pipelines["cs"] = fake_pipeline
+
+    analysis = backend.analyze("cs", "On nezapálil chrám.")
+
+    assert analysis.tokens[1].lemma == "zapálit"
+    assert analysis.tokens[1].polarity == "neg"
+    assert analysis.tokens[1].morph_features["Polarity"] == "Neg"
