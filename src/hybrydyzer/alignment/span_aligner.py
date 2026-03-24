@@ -27,6 +27,8 @@ class SpanAlignerConfig:
     token_config: TokenAlignerConfig | None = None
     token_descent_min_alignment_confidence: float = 0.8
     token_descent_max_candidates: int = 4
+    negation_match_bonus: float = 0.12
+    negation_mismatch_penalty: float = 0.12
 
 
 def attach_span_alignment_to_sentence_candidate(
@@ -92,11 +94,25 @@ def align_sentence_spans(
     candidate_index = 0
     for source_candidate in source_candidates:
         for target_candidate in target_candidates:
-            score_components = score_paragraph_pair_texts(
+            source_span_tokens = _tokens_in_candidate_span(
+                source_analysis.sentences[0],
+                source_candidate.char_start,
+                source_candidate.char_end,
+            )
+            target_span_tokens = _tokens_in_candidate_span(
+                target_analysis.sentences[0],
+                target_candidate.char_start,
+                target_candidate.char_end,
+            )
+            score_components = _score_span_pair(
                 source_candidate.text,
                 target_candidate.text,
+                source_tokens=source_span_tokens,
+                target_tokens=target_span_tokens,
                 embedding_backend=embedding_backend,
-                config=paragraph_config,
+                paragraph_config=paragraph_config,
+                negation_match_bonus=config.negation_match_bonus,
+                negation_mismatch_penalty=config.negation_mismatch_penalty,
             )
             candidate_index += 1
             ranked.append(
@@ -118,20 +134,10 @@ def align_sentence_spans(
                     source_surface_text=source_candidate.text,
                     target_surface_text=target_candidate.text,
                     source_lemmas=_unique_lemmas(
-                        token.lemma
-                        for token in _tokens_in_candidate_span(
-                            source_analysis.sentences[0],
-                            source_candidate.char_start,
-                            source_candidate.char_end,
-                        )
+                        token.lemma for token in source_span_tokens
                     ),
                     target_lemmas=_unique_lemmas(
-                        token.lemma
-                        for token in _tokens_in_candidate_span(
-                            target_analysis.sentences[0],
-                            target_candidate.char_start,
-                            target_candidate.char_end,
-                        )
+                        token.lemma for token in target_span_tokens
                     ),
                 )
             )
@@ -243,3 +249,47 @@ def _candidate_token_unit_ids(sentence, span: CharacterSpan, *, base_id: str, ba
         if absolute_start >= span.char_start and absolute_end <= span.char_end:
             token_ids.add(f"{base_id}#tok-{token.token_index:04d}")
     return token_ids
+
+
+def _score_span_pair(
+    source_text: str,
+    target_text: str,
+    *,
+    source_tokens: list,
+    target_tokens: list,
+    embedding_backend: EmbeddingBackend,
+    paragraph_config: ParagraphAlignerConfig,
+    negation_match_bonus: float = 0.12,
+    negation_mismatch_penalty: float = 0.12,
+) -> dict[str, float]:
+    score_components = score_paragraph_pair_texts(
+        source_text,
+        target_text,
+        embedding_backend=embedding_backend,
+        config=paragraph_config,
+    )
+    negation_signal = _negation_polarity_signal(source_tokens, target_tokens)
+    score_components["negation_polarity_match"] = max(negation_signal, 0.0)
+    score_components["negation_polarity_conflict"] = max(-negation_signal, 0.0)
+    score_components["total_score"] = (
+        score_components["total_score"]
+        + negation_match_bonus * score_components["negation_polarity_match"]
+        - negation_mismatch_penalty * score_components["negation_polarity_conflict"]
+    )
+    return score_components
+
+
+def _negation_polarity_signal(source_tokens: list, target_tokens: list) -> float:
+    source_is_neg = any(_is_negation_token(token) for token in source_tokens)
+    target_is_neg = any(_is_negation_token(token) for token in target_tokens)
+    if source_is_neg and target_is_neg:
+        return 1.0
+    if source_is_neg != target_is_neg:
+        return -1.0
+    return 0.0
+
+
+def _is_negation_token(token) -> bool:
+    if getattr(token, "polarity", None) == "neg":
+        return True
+    return getattr(token, "surface", "").casefold() == "nie"

@@ -220,38 +220,25 @@ def test_attach_token_alignment_to_span_candidate_uses_dictionary_match_for_toda
     assert 0.75 <= span_candidate.child_alignment_artifact.candidates[0].alignment_confidence < 1.0
 
 
-def test_attach_token_alignment_to_span_candidate_rewards_negation_polarity_match() -> None:
+def test_attach_token_alignment_to_span_candidate_penalizes_bare_positive_verb_against_negated_target() -> None:
     source_sentence = AnalyzedSentence(
         index=1,
-        text="nie podpalił",
+        text="podpalił",
         char_start=0,
-        char_end=len("nie podpalił"),
+        char_end=len("podpalił"),
         tokens=(
             AnalyzedToken(
                 1,
                 1,
-                "nie",
-                "nie",
-                "PART",
-                0,
-                3,
-                2,
-                "advmod",
-                morph_features={},
-                polarity="neg",
-            ),
-            AnalyzedToken(
-                1,
-                2,
                 "podpalił",
                 "podpalić",
                 "VERB",
-                4,
-                12,
+                0,
+                8,
                 None,
                 "root",
                 morph_features={},
-                polarity="neg",
+                polarity=None,
             ),
         ),
     )
@@ -294,11 +281,11 @@ def test_attach_token_alignment_to_span_candidate_rewards_negation_polarity_matc
         candidate_type="span",
         source_unit_ids=["sp-s-neg"],
         target_unit_ids=["tp-s-neg"],
-        source_span=CharacterSpan(char_start=0, char_end=12),
+        source_span=CharacterSpan(char_start=0, char_end=8),
         target_span=CharacterSpan(char_start=0, char_end=18),
         alignment_confidence=0.9,
         score_components={"total_score": 0.9},
-        source_surface_text="nie podpalił",
+        source_surface_text="podpalił",
         target_surface_text="nezapálil zapálil",
         source_lemmas=[],
         target_lemmas=[],
@@ -334,6 +321,6 @@ def test_attach_token_alignment_to_span_candidate_rewards_negation_polarity_matc
         for candidate in span_candidate.child_alignment_artifact.candidates
         if candidate.source_surface_text == "podpalił"
     }
-    assert by_target["nezapálil"].score_components["negation_polarity_match"] == 1.0
-    assert by_target["zapálil"].score_components["negation_polarity_match"] == 0.0
-    assert by_target["nezapálil"].alignment_confidence > by_target["zapálil"].alignment_confidence
+    assert by_target["nezapálil"].score_components["negation_polarity_conflict"] == 1.0
+    assert by_target["zapálil"].score_components["negation_polarity_conflict"] == 0.0
+    assert by_target["nezapálil"].alignment_confidence < by_target["zapálil"].alignment_confidence

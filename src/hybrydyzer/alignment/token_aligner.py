@@ -202,6 +202,12 @@ def _token_unit_id(base_id: str, token: AnalyzedToken) -> str:
 def _negation_polarity_match(source_token: AnalyzedToken, target_token: AnalyzedToken) -> float:
     source_polarity = source_token.polarity
     target_polarity = target_token.polarity
+    source_is_neg = source_polarity == "neg"
+    target_is_neg = target_polarity == "neg"
+    if source_is_neg and target_is_neg:
+        return 1.0
+    if source_is_neg != target_is_neg:
+        return -1.0
     if source_polarity is None or target_polarity is None:
         return 0.0
     if source_polarity == target_polarity:

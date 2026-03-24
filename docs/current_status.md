@@ -133,6 +133,9 @@ Ważne:
 - Dla `pl-cs` trzeba utrzymywać dwie drogi wykrywania negacji:
   - cechy morfologiczne z `Stanza`
   - fallback powierzchniowy dla `pl` typu `nie + VERB`
+- Ważne rozróżnienie:
+  - bare token `podpalił -> nezapálil` ma być karany jako konflikt polaryzacji
+  - bonus negacji należy się dopiero spanom po stronie source, które rzeczywiście zawierają `nie`
 
 ## Najważniejsze decyzje merytoryczne
 
@@ -144,7 +147,7 @@ Ważne:
 6. `soft_cognate` nie dopisuje nic do słownika; jest tylko fallbackiem kontrolowanym przez podobieństwo formy i semantyki.
 7. Dla idiomów nie wymuszamy sztucznego alignmentu słowo-w-słowo, jeśli lepiej działa większy `span`.
 8. Na etapie `span` nie odcinamy jeszcze agresywnie kandydatów tylko dlatego, że nie są top-1; to późniejszy problem hybrydyzatora.
-9. Polaryzacja negacji należy do sygnałów alignmentu; `nie podpalił -> nezapálil` powinno być preferowane nad `podpalił -> nezapálil`.
+9. Polaryzacja negacji należy do sygnałów alignmentu; `nie podpalił -> nezapálil` powinno być preferowane nad `podpalił -> nezapálil`, ale ten bonus ma działać na poziomie spanów, nie przez sztuczne oznaczanie gołego polskiego czasownika jako zanegowanego tokenu.
 
 ## Co zostało sprawdzone ręcznie
 

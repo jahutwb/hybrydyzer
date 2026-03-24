@@ -67,7 +67,6 @@ class StanzaAnalysisBackend:
                 search_from = sentence_end
 
             sentence_tokens: list[AnalyzedToken] = []
-            previous_word = None
             for token_index, word in enumerate(sentence.words, start=1):
                 token_start = getattr(word, "start_char", None)
                 token_end = getattr(word, "end_char", None)
@@ -77,13 +76,6 @@ class StanzaAnalysisBackend:
                     getattr(word, "upos", None),
                     getattr(word, "feats", None),
                 )
-                if (
-                    polarity is None
-                    and getattr(word, "upos", None) in {"VERB", "AUX"}
-                    and previous_word is not None
-                    and getattr(previous_word, "text", "").casefold() == "nie"
-                ):
-                    polarity = "neg"
                 analyzed_token = AnalyzedToken(
                     sentence_index=sentence_index,
                     token_index=token_index,
@@ -99,7 +91,6 @@ class StanzaAnalysisBackend:
                 )
                 sentence_tokens.append(analyzed_token)
                 flat_tokens.append(analyzed_token)
-                previous_word = word
 
             sentences.append(
                 AnalyzedSentence(
