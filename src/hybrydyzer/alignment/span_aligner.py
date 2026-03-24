@@ -10,6 +10,7 @@ from hybrydyzer.alignment.dependency_span_candidates import (
 )
 from hybrydyzer.alignment.embeddings import EmbeddingBackend
 from hybrydyzer.alignment.paragraph_aligner import ParagraphAlignerConfig, score_paragraph_pair_texts
+from hybrydyzer.alignment.profiling import AlignmentProfiler
 from hybrydyzer.alignment.span_descent import SpanDescentConfig, decide_span_descent
 from hybrydyzer.alignment.token_aligner import (
     TokenAlignerConfig,
@@ -43,6 +44,7 @@ def attach_span_alignment_to_sentence_candidate(
     config: SpanAlignerConfig,
     source_lang: str,
     target_lang: str,
+    profiler: AlignmentProfiler | None = None,
 ) -> None:
     decision = decide_span_descent(
         alignment_confidence=sentence_candidate.alignment_confidence,
@@ -61,6 +63,7 @@ def attach_span_alignment_to_sentence_candidate(
             config=config,
             source_lang=source_lang,
             target_lang=target_lang,
+            profiler=profiler,
         )
         return
 
@@ -73,6 +76,7 @@ def attach_span_alignment_to_sentence_candidate(
         target_lang=target_lang,
         source_parent_unit_id=sentence_candidate.candidate_id,
         target_parent_unit_id=sentence_candidate.candidate_id,
+        profiler=profiler,
     )
 
 
@@ -84,6 +88,7 @@ def align_sentence_spans(
     config: SpanAlignerConfig,
     source_lang: str,
     target_lang: str,
+    profiler: AlignmentProfiler | None = None,
 ) -> AlignmentArtifact:
     source_analysis = config.analysis_backend.analyze(source_lang, source_sentence.text)
     target_analysis = config.analysis_backend.analyze(target_lang, target_sentence.text)
@@ -95,6 +100,9 @@ def align_sentence_spans(
         target_analysis.sentences[0],
         config=config.candidate_config,
     )
+    if profiler is not None:
+        profiler.increment("span_source_candidate_count", len(source_candidates))
+        profiler.increment("span_target_candidate_count", len(target_candidates))
     prepare_texts = getattr(embedding_backend, "prepare_texts", None)
     if callable(prepare_texts):
         prepare_texts([candidate.text for candidate in source_candidates + target_candidates])
@@ -102,54 +110,57 @@ def align_sentence_spans(
     paragraph_config = config.paragraph_config or ParagraphAlignerConfig()
     ranked: list[AlignmentCandidate] = []
     candidate_index = 0
-    for source_candidate in source_candidates:
-        for target_candidate in target_candidates:
-            source_span_tokens = _tokens_in_candidate_span(
-                source_analysis.sentences[0],
-                source_candidate.char_start,
-                source_candidate.char_end,
-            )
-            target_span_tokens = _tokens_in_candidate_span(
-                target_analysis.sentences[0],
-                target_candidate.char_start,
-                target_candidate.char_end,
-            )
-            score_components = _score_span_pair(
-                source_candidate.text,
-                target_candidate.text,
-                source_tokens=source_span_tokens,
-                target_tokens=target_span_tokens,
-                embedding_backend=embedding_backend,
-                paragraph_config=paragraph_config,
-                negation_mismatch_penalty=config.negation_mismatch_penalty,
-            )
-            candidate_index += 1
-            ranked.append(
-                AlignmentCandidate(
-                    candidate_id=f"{source_sentence.id}__{target_sentence.id}__sp-{candidate_index:04d}",
-                    candidate_type="span",
-                    source_unit_ids=[source_sentence.id],
-                    target_unit_ids=[target_sentence.id],
-                    source_span=CharacterSpan(
-                        char_start=source_sentence.char_start + source_candidate.char_start,
-                        char_end=source_sentence.char_start + source_candidate.char_end,
-                    ),
-                    target_span=CharacterSpan(
-                        char_start=target_sentence.char_start + target_candidate.char_start,
-                        char_end=target_sentence.char_start + target_candidate.char_end,
-                    ),
-                    alignment_confidence=score_components["total_score"],
-                    score_components=score_components,
-                    source_surface_text=source_candidate.text,
-                    target_surface_text=target_candidate.text,
-                    source_lemmas=_unique_lemmas(
-                        token.lemma for token in source_span_tokens
-                    ),
-                    target_lemmas=_unique_lemmas(
-                        token.lemma for token in target_span_tokens
-                    ),
+    with profiler.stage("span_alignment_seconds") if profiler is not None else _nullcontext():
+        for source_candidate in source_candidates:
+            for target_candidate in target_candidates:
+                if profiler is not None:
+                    profiler.increment("span_pair_scored_count")
+                source_span_tokens = _tokens_in_candidate_span(
+                    source_analysis.sentences[0],
+                    source_candidate.char_start,
+                    source_candidate.char_end,
                 )
-            )
+                target_span_tokens = _tokens_in_candidate_span(
+                    target_analysis.sentences[0],
+                    target_candidate.char_start,
+                    target_candidate.char_end,
+                )
+                score_components = _score_span_pair(
+                    source_candidate.text,
+                    target_candidate.text,
+                    source_tokens=source_span_tokens,
+                    target_tokens=target_span_tokens,
+                    embedding_backend=embedding_backend,
+                    paragraph_config=paragraph_config,
+                    negation_mismatch_penalty=config.negation_mismatch_penalty,
+                )
+                candidate_index += 1
+                ranked.append(
+                    AlignmentCandidate(
+                        candidate_id=f"{source_sentence.id}__{target_sentence.id}__sp-{candidate_index:04d}",
+                        candidate_type="span",
+                        source_unit_ids=[source_sentence.id],
+                        target_unit_ids=[target_sentence.id],
+                        source_span=CharacterSpan(
+                            char_start=source_sentence.char_start + source_candidate.char_start,
+                            char_end=source_sentence.char_start + source_candidate.char_end,
+                        ),
+                        target_span=CharacterSpan(
+                            char_start=target_sentence.char_start + target_candidate.char_start,
+                            char_end=target_sentence.char_start + target_candidate.char_end,
+                        ),
+                        alignment_confidence=score_components["total_score"],
+                        score_components=score_components,
+                        source_surface_text=source_candidate.text,
+                        target_surface_text=target_candidate.text,
+                        source_lemmas=_unique_lemmas(
+                            token.lemma for token in source_span_tokens
+                        ),
+                        target_lemmas=_unique_lemmas(
+                            token.lemma for token in target_span_tokens
+                        ),
+                    )
+                )
 
     ranked = _deduplicate_span_candidates(ranked)
     ranked.sort(key=lambda item: item.alignment_confidence, reverse=True)
@@ -191,11 +202,15 @@ def align_sentence_spans(
                 target_sentence_base_offset=target_sentence.char_start,
                 source_lang=source_lang,
                 target_lang=target_lang,
+                profiler=profiler,
             )
             if candidate.child_alignment_artifact is not None:
                 for token_candidate in candidate.child_alignment_artifact.candidates:
                     claimed_source_token_ids.update(token_candidate.source_unit_ids)
                     claimed_target_token_ids.update(token_candidate.target_unit_ids)
+    final_candidates = ranked if config.max_candidates is None else ranked[: config.max_candidates]
+    if profiler is not None:
+        profiler.increment("span_candidate_count", len(final_candidates))
     return AlignmentArtifact(
         artifact_id=f"{source_sentence.id}__{target_sentence.id}__span_alignment",
         source_lang=source_lang,
@@ -203,7 +218,7 @@ def align_sentence_spans(
         alignment_level="span",
         source_parent_unit_id=source_sentence.id,
         target_parent_unit_id=target_sentence.id,
-        candidates=ranked if config.max_candidates is None else ranked[: config.max_candidates],
+        candidates=final_candidates,
     )
 
 
@@ -217,6 +232,7 @@ def align_sentence_group_spans(
     target_lang: str,
     source_parent_unit_id: str,
     target_parent_unit_id: str,
+    profiler: AlignmentProfiler | None = None,
 ) -> AlignmentArtifact:
     source_block = _compose_sentence_block(
         sentence_id=f"{source_parent_unit_id}__source_block",
@@ -230,6 +246,9 @@ def align_sentence_group_spans(
     target_analysis = config.analysis_backend.analyze(target_lang, target_block.text)
     source_candidates = _collect_group_span_candidates(source_analysis, config.candidate_config)
     target_candidates = _collect_group_span_candidates(target_analysis, config.candidate_config)
+    if profiler is not None:
+        profiler.increment("span_source_candidate_count", len(source_candidates))
+        profiler.increment("span_target_candidate_count", len(target_candidates))
     prepare_texts = getattr(embedding_backend, "prepare_texts", None)
     if callable(prepare_texts):
         prepare_texts([candidate.text for candidate, _ in source_candidates + target_candidates])
@@ -237,50 +256,53 @@ def align_sentence_group_spans(
     paragraph_config = config.paragraph_config or ParagraphAlignerConfig()
     ranked: list[AlignmentCandidate] = []
     candidate_index = 0
-    for source_candidate, source_sentence in source_candidates:
-        for target_candidate, target_sentence in target_candidates:
-            source_span_tokens = _tokens_in_candidate_span(
-                source_sentence,
-                source_candidate.char_start,
-                source_candidate.char_end,
-            )
-            target_span_tokens = _tokens_in_candidate_span(
-                target_sentence,
-                target_candidate.char_start,
-                target_candidate.char_end,
-            )
-            score_components = _score_span_pair(
-                source_candidate.text,
-                target_candidate.text,
-                source_tokens=source_span_tokens,
-                target_tokens=target_span_tokens,
-                embedding_backend=embedding_backend,
-                paragraph_config=paragraph_config,
-                negation_mismatch_penalty=config.negation_mismatch_penalty,
-            )
-            candidate_index += 1
-            ranked.append(
-                AlignmentCandidate(
-                    candidate_id=f"{source_parent_unit_id}__{target_parent_unit_id}__spg-{candidate_index:04d}",
-                    candidate_type="span",
-                    source_unit_ids=[sentence.id for sentence in source_group],
-                    target_unit_ids=[sentence.id for sentence in target_group],
-                    source_span=CharacterSpan(
-                        char_start=source_block.char_start + source_candidate.char_start,
-                        char_end=source_block.char_start + source_candidate.char_end,
-                    ),
-                    target_span=CharacterSpan(
-                        char_start=target_block.char_start + target_candidate.char_start,
-                        char_end=target_block.char_start + target_candidate.char_end,
-                    ),
-                    alignment_confidence=score_components["total_score"],
-                    score_components=score_components,
-                    source_surface_text=source_candidate.text,
-                    target_surface_text=target_candidate.text,
-                    source_lemmas=_unique_lemmas(token.lemma for token in source_span_tokens),
-                    target_lemmas=_unique_lemmas(token.lemma for token in target_span_tokens),
+    with profiler.stage("span_alignment_seconds") if profiler is not None else _nullcontext():
+        for source_candidate, source_sentence in source_candidates:
+            for target_candidate, target_sentence in target_candidates:
+                if profiler is not None:
+                    profiler.increment("span_pair_scored_count")
+                source_span_tokens = _tokens_in_candidate_span(
+                    source_sentence,
+                    source_candidate.char_start,
+                    source_candidate.char_end,
                 )
-            )
+                target_span_tokens = _tokens_in_candidate_span(
+                    target_sentence,
+                    target_candidate.char_start,
+                    target_candidate.char_end,
+                )
+                score_components = _score_span_pair(
+                    source_candidate.text,
+                    target_candidate.text,
+                    source_tokens=source_span_tokens,
+                    target_tokens=target_span_tokens,
+                    embedding_backend=embedding_backend,
+                    paragraph_config=paragraph_config,
+                    negation_mismatch_penalty=config.negation_mismatch_penalty,
+                )
+                candidate_index += 1
+                ranked.append(
+                    AlignmentCandidate(
+                        candidate_id=f"{source_parent_unit_id}__{target_parent_unit_id}__spg-{candidate_index:04d}",
+                        candidate_type="span",
+                        source_unit_ids=[sentence.id for sentence in source_group],
+                        target_unit_ids=[sentence.id for sentence in target_group],
+                        source_span=CharacterSpan(
+                            char_start=source_block.char_start + source_candidate.char_start,
+                            char_end=source_block.char_start + source_candidate.char_end,
+                        ),
+                        target_span=CharacterSpan(
+                            char_start=target_block.char_start + target_candidate.char_start,
+                            char_end=target_block.char_start + target_candidate.char_end,
+                        ),
+                        alignment_confidence=score_components["total_score"],
+                        score_components=score_components,
+                        source_surface_text=source_candidate.text,
+                        target_surface_text=target_candidate.text,
+                        source_lemmas=_unique_lemmas(token.lemma for token in source_span_tokens),
+                        target_lemmas=_unique_lemmas(token.lemma for token in target_span_tokens),
+                    )
+                )
 
     ranked = _deduplicate_span_candidates(ranked)
     ranked.sort(key=lambda item: item.alignment_confidence, reverse=True)
@@ -322,11 +344,15 @@ def align_sentence_group_spans(
                 target_base_offset=0,
                 source_lang=source_lang,
                 target_lang=target_lang,
+                profiler=profiler,
             )
             if candidate.child_alignment_artifact is not None:
                 claimed_source_token_ids.update(token.source_unit_ids[0] for token in candidate.child_alignment_artifact.candidates)
                 claimed_target_token_ids.update(token.target_unit_ids[0] for token in candidate.child_alignment_artifact.candidates)
 
+    final_candidates = ranked if config.max_candidates is None else ranked[: config.max_candidates]
+    if profiler is not None:
+        profiler.increment("span_candidate_count", len(final_candidates))
     return AlignmentArtifact(
         artifact_id=f"{source_parent_unit_id}__{target_parent_unit_id}__span_alignment",
         source_lang=source_lang,
@@ -334,8 +360,16 @@ def align_sentence_group_spans(
         alignment_level="span",
         source_parent_unit_id=source_parent_unit_id,
         target_parent_unit_id=target_parent_unit_id,
-        candidates=ranked if config.max_candidates is None else ranked[: config.max_candidates],
+        candidates=final_candidates,
     )
+
+
+class _nullcontext:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
 def _deduplicate_span_candidates(candidates: list[AlignmentCandidate]) -> list[AlignmentCandidate]:

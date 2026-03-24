@@ -10,9 +10,11 @@ from typing import Callable
 
 from hybrydyzer.alignment.embeddings import EmbeddingBackend
 from hybrydyzer.alignment.paragraph_aligner import ParagraphAlignerConfig, align_chapter_paragraphs
+from hybrydyzer.alignment.profiling import AlignmentProfiler
 from hybrydyzer.alignment.sentence_aligner import SentenceAlignerConfig, align_paragraph_sentences
 from hybrydyzer.language_pairs.runtime import build_lexical_coverage_scorer
 from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentRunArtifact
+from hybrydyzer.models.alignment_profiling import AlignmentRunProfiling
 from hybrydyzer.models.ingest import Paragraph, ParsedCorpusSnapshot, Sentence
 from hybrydyzer.profiles.loader import load_language_pair_profile
 
@@ -32,6 +34,7 @@ def run_paragraph_alignment_pipeline(
     progress_callback: ProgressCallback | None = None,
     checkpoint_dir: Path | None = None,
     resume: bool = False,
+    profiler: AlignmentProfiler | None = None,
 ) -> AlignmentRunArtifact:
     """Align all chapter pairs 1:1 across two already-trimmed parallel snapshots."""
 
@@ -55,6 +58,7 @@ def run_paragraph_alignment_pipeline(
             semantic_similarity_adapter=embedding_backend.similarity,
         )
         resolved_config = replace(resolved_config, lexical_scorer=lexical_scorer)
+    resolved_sentence_config = _resolve_sentence_config(sentence_config, resolved_config)
     chapter_pairs = list(zip(source_snapshot.chapters, target_snapshot.chapters, strict=True))
     total_chapters = len(chapter_pairs)
     chapter_alignments: list[AlignmentArtifact] = []
@@ -73,6 +77,14 @@ def run_paragraph_alignment_pipeline(
             )
             raise ValueError(msg)
         chapter_start = time.perf_counter()
+        if profiler is not None:
+            profiler.start_chapter(
+                chapter_index=source_chapter.index,
+                source_paragraph_count=len(source_chapter.paragraphs),
+                target_paragraph_count=len(target_chapter.paragraphs),
+                source_sentence_count=sum(len(paragraph.sentences) for paragraph in source_chapter.paragraphs),
+                target_sentence_count=sum(len(paragraph.sentences) for paragraph in target_chapter.paragraphs),
+            )
         checkpoint_path = (
             checkpoint_dir / f"chapter_{source_chapter.index:03d}.json"
             if checkpoint_dir is not None
@@ -89,16 +101,18 @@ def run_paragraph_alignment_pipeline(
                 config=resolved_config,
                 source_lang=source_snapshot.source_lang,
                 target_lang=target_snapshot.source_lang,
+                profiler=profiler,
             )
-            if sentence_config is not None:
+            if resolved_sentence_config is not None:
                 _attach_sentence_alignments(
                     chapter_alignment,
                     source_chapter.paragraphs,
                     target_chapter.paragraphs,
                     embedding_backend=embedding_backend,
-                    sentence_config=sentence_config,
+                    sentence_config=resolved_sentence_config,
                     source_lang=source_snapshot.source_lang,
                     target_lang=target_snapshot.source_lang,
+                    profiler=profiler,
                 )
             if checkpoint_dir is not None:
                 save_chapter_alignment_checkpoint(
@@ -109,6 +123,8 @@ def run_paragraph_alignment_pipeline(
             elapsed_seconds = time.perf_counter() - chapter_start
             chapter_durations.append(elapsed_seconds)
         chapter_alignments.append(chapter_alignment)
+        if profiler is not None:
+            profiler.finish_chapter()
         if progress_callback is not None:
             eta_seconds = estimate_remaining_seconds(
                 chapter_durations,
@@ -125,6 +141,33 @@ def run_paragraph_alignment_pipeline(
         target_snapshot_id=target_snapshot.snapshot_id,
         chapter_alignments=chapter_alignments,
     )
+
+
+def create_alignment_profiler(
+    source_snapshot: ParsedCorpusSnapshot,
+    target_snapshot: ParsedCorpusSnapshot,
+) -> AlignmentProfiler:
+    return AlignmentProfiler(
+        source_snapshot_id=source_snapshot.snapshot_id,
+        target_snapshot_id=target_snapshot.snapshot_id,
+    )
+
+
+def summarize_alignment_profiling(profiling: AlignmentRunProfiling) -> dict[str, float | int]:
+    chapter_profiles = profiling.chapter_profiles
+    total_paragraphs = sum(profile.source_paragraph_count for profile in chapter_profiles)
+    total_sentences = sum(profile.source_sentence_count for profile in chapter_profiles)
+    total_token_candidates = sum(profile.token_candidate_count for profile in chapter_profiles)
+    total_span_pairs = sum(profile.span_pair_scored_count for profile in chapter_profiles)
+    total_seconds = profiling.total_seconds
+    return {
+        "chapter_count": len(chapter_profiles),
+        "total_seconds": total_seconds,
+        "seconds_per_source_paragraph": total_seconds / total_paragraphs if total_paragraphs else 0.0,
+        "seconds_per_source_sentence": total_seconds / total_sentences if total_sentences else 0.0,
+        "seconds_per_token_candidate": total_seconds / total_token_candidates if total_token_candidates else 0.0,
+        "seconds_per_span_pair_scored": total_seconds / total_span_pairs if total_span_pairs else 0.0,
+    }
 
 
 def save_chapter_alignment_checkpoint(
@@ -169,6 +212,7 @@ def _attach_sentence_alignments(
     sentence_config: SentenceAlignerConfig,
     source_lang: str,
     target_lang: str,
+    profiler: AlignmentProfiler | None = None,
 ) -> None:
     source_by_id = {paragraph.id: paragraph for paragraph in source_paragraphs}
     target_by_id = {paragraph.id: paragraph for paragraph in target_paragraphs}
@@ -191,7 +235,41 @@ def _attach_sentence_alignments(
             sentence_config,
             source_lang=source_lang,
             target_lang=target_lang,
+            profiler=profiler,
         )
+
+
+def _resolve_sentence_config(
+    sentence_config: SentenceAlignerConfig | None,
+    paragraph_config: ParagraphAlignerConfig,
+) -> SentenceAlignerConfig | None:
+    if sentence_config is None:
+        return None
+
+    resolved_sentence = sentence_config
+    if (
+        paragraph_config.lexical_scorer is not None
+        and sentence_config.paragraph_config.lexical_scorer is None
+    ):
+        resolved_sentence = replace(resolved_sentence, paragraph_config=paragraph_config)
+
+    if resolved_sentence.span_config is None:
+        return resolved_sentence
+
+    span_config = resolved_sentence.span_config
+    resolved_span_paragraph_config = span_config.paragraph_config
+    if resolved_span_paragraph_config is None or (
+        paragraph_config.lexical_scorer is not None
+        and resolved_span_paragraph_config.lexical_scorer is None
+    ):
+        resolved_span_paragraph_config = paragraph_config
+
+    if resolved_span_paragraph_config is not span_config.paragraph_config:
+        resolved_sentence = replace(
+            resolved_sentence,
+            span_config=replace(span_config, paragraph_config=resolved_span_paragraph_config),
+        )
+    return resolved_sentence
 
 
 def _compose_paragraph_block(paragraph_id: str, paragraphs: list[Paragraph]) -> Paragraph:

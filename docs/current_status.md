@@ -83,6 +83,7 @@ To jest ważne dla downstream, żeby:
   - `(1,2)`
   - `(2,1)`
   - `(2,2)`
+- Jeśli paragraph alignment dostał `lexical_scorer` z `language_pair_profile`, ten sam scorer jest teraz jawnie propagowany do poziomów `sentence` i `span`, żeby niższe poziomy nie pracowały na zubożonym score.
 
 #### Span alignment
 
@@ -239,6 +240,22 @@ Przed pełnym runem warto dopiąć:
 - ewentualny cache embeddingów per kandydat/rozdział
 - ostrożne ograniczenie eksplozji kandydatów spanowych, ale bez psucia jakości
 
+Do repo został dołożony sidecar profilujący alignment:
+
+- `src/hybrydyzer/models/alignment_profiling.py`
+- `src/hybrydyzer/alignment/profiling.py`
+- `scripts/run_paragraph_alignment_pipeline.py --profiling-json ...`
+
+Sidecar liczy osobno:
+
+- `paragraph_alignment_seconds`
+- `sentence_alignment_seconds`
+- `span_alignment_seconds`
+- `token_alignment_seconds`
+- liczbę kandydatów i par scorowanych na poziomach `sentence / span / token`
+
+Ma to służyć do estymacji pełnego runu po przetworzeniu krótkiego wycinka, bez mieszania tych danych do głównego alignment artifactu.
+
 ### 3. Przegląd kilku trudniejszych przypadków
 
 Przed pełnym runem dobrze jeszcze obejrzeć ręcznie:
@@ -254,9 +271,10 @@ Przed pełnym runem dobrze jeszcze obejrzeć ręcznie:
 Następny agent powinien zrobić w tej kolejności:
 
 1. dołożyć stabilny runner full-text alignmentu z checkpointami per rozdział
-2. wygenerować pełny `AlignmentRunArtifact` dla wspólnego korpusu Szwejka
-3. obejrzeć kilka rozdziałów ręcznie
-4. dopiero potem decydować, czy trzeba ruszać heurystyki idiomów lub koszty pełnego runu
+2. odpalić profilowanie na krótkim wycinku i policzyć realne tempo etapów
+3. dopiero potem wygenerować pełny `AlignmentRunArtifact` dla wspólnego korpusu Szwejka
+4. obejrzeć kilka rozdziałów ręcznie
+5. dopiero potem decydować, czy trzeba ruszać heurystyki idiomów lub koszty pełnego runu
 
 ## Krótkie ostrzeżenia dla kolejnego agenta
 

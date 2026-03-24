@@ -17,7 +17,11 @@ from hybrydyzer.paths import REPO_ROOT
 from hybrydyzer.profiles.loader import load_language_pair_profile
 from hybrydyzer.text_analysis import StanzaAnalysisBackend
 from hybrydyzer.pipeline.parallel_ingest_pipeline import run_parallel_ingest_pipeline
-from hybrydyzer.pipeline.paragraph_alignment_pipeline import run_paragraph_alignment_pipeline
+from hybrydyzer.pipeline.paragraph_alignment_pipeline import (
+    create_alignment_profiler,
+    run_paragraph_alignment_pipeline,
+    summarize_alignment_profiling,
+)
 
 
 def main() -> None:
@@ -42,6 +46,7 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--chapter-from", type=int)
     parser.add_argument("--chapter-to", type=int)
+    parser.add_argument("--profiling-json")
     args = parser.parse_args()
 
     work_dir = Path(args.work_dir)
@@ -77,6 +82,7 @@ def main() -> None:
         chapter_from=args.chapter_from,
         chapter_to=args.chapter_to,
     )
+    profiler = create_alignment_profiler(source_snapshot, target_snapshot) if args.profiling_json else None
     backend = build_embedding_backend(args.model)
     sentence_config = None
     if args.with_sentence_alignment or args.with_span_alignment:
@@ -139,11 +145,21 @@ def main() -> None:
         checkpoint_dir=checkpoints_dir,
         resume=args.resume,
         progress_callback=progress_callback,
+        profiler=profiler,
     )
     Path(args.output_json).write_text(
         json.dumps(artifact.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    if args.profiling_json and profiler is not None:
+        profiling_payload = {
+            "profiling": profiler.model().model_dump(mode="json"),
+            "summary": summarize_alignment_profiling(profiler.model()),
+        }
+        Path(args.profiling_json).write_text(
+            json.dumps(profiling_payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     print(args.output_json)
 
 

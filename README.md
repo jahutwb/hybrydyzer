@@ -66,3 +66,19 @@ Ten dokument opisuje:
 - jakie decyzje merytoryczne zostały podjęte
 - gdzie w kodzie szukać implementacji
 - co jeszcze blokuje pełny alignment całego tekstu
+
+## Profilowanie alignmentu
+
+Duży alignment całej książki powinien być uruchamiany z osobnym sidecarem profilującym, a nie przez zgadywanie ETA z jednego rozdziału.
+
+CLI `scripts/run_paragraph_alignment_pipeline.py` obsługuje teraz:
+
+- `--profiling-json`
+
+To zapisuje osobny artefakt pomocniczy z:
+
+- czasem etapów `paragraph / sentence / span / token`
+- liczbą kandydatów i par scorowanych
+- prostym podsumowaniem typu `seconds_per_source_paragraph` i `seconds_per_source_sentence`
+
+Sam alignment artifact pozostaje bez zmian kontraktowych i nadal trzyma w każdym kandydacie osobne `score_components`, niezależnie od `alignment_confidence`.

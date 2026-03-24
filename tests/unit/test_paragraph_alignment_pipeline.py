@@ -11,10 +11,12 @@ from hybrydyzer.models.alignment import AlignmentArtifact
 from hybrydyzer.models.ingest import Chapter, IngestMetadata, ParallelTextScope, Paragraph, ParsedCorpusSnapshot, Sentence
 from hybrydyzer.paths import REPO_ROOT
 from hybrydyzer.pipeline.paragraph_alignment_pipeline import (
+    create_alignment_profiler,
     estimate_remaining_seconds,
     load_chapter_alignment_checkpoint,
     run_paragraph_alignment_pipeline,
     save_chapter_alignment_checkpoint,
+    summarize_alignment_profiling,
 )
 from hybrydyzer.text_analysis import AnalyzedSentence, AnalyzedToken, TextAnalysis
 
@@ -181,6 +183,36 @@ def test_run_paragraph_alignment_pipeline_builds_lexical_scorer_from_profile() -
     assert score_components["lexical_coverage_target2source"] == 1.0
 
 
+def test_run_paragraph_alignment_pipeline_propagates_profile_lexical_scorer_to_sentence_level() -> None:
+    source_snapshot = _snapshot("source", "pl", "source")
+    source_snapshot.chapters[0].paragraphs = [
+        _paragraph_with_sentences("source-p-0001", 1, "dobry wojak.", ["dobry wojak."])
+    ]
+    target_snapshot = _snapshot("target", "cs", "target")
+    target_snapshot.chapters[0].paragraphs = [
+        _paragraph_with_sentences("target-p-0001", 1, "dobrý voják.", ["dobrý voják."])
+    ]
+
+    artifact = run_paragraph_alignment_pipeline(
+        source_snapshot,
+        target_snapshot,
+        FakeEmbeddingBackend(),
+        sentence_config=SentenceAlignerConfig(paragraph_config=ParagraphAlignerConfig()),
+        language_pair_profile_id="pl-cs",
+        dictionary_override_path=REPO_ROOT / "tests" / "fixtures" / "pl_cs_dictionary_sample.json",
+        use_gpu=False,
+    )
+
+    sentence_score_components = (
+        artifact.chapter_alignments[0]
+        .candidates[0]
+        .child_alignment_artifact.candidates[0]
+        .score_components
+    )
+    assert sentence_score_components["lexical_coverage_source2target"] == 1.0
+    assert sentence_score_components["lexical_coverage_target2source"] == 1.0
+
+
 def test_run_paragraph_alignment_pipeline_attaches_sentence_alignment_to_paragraph_candidates() -> None:
     source_snapshot = _snapshot("source", "pl", "source")
     source_snapshot.chapters[0].paragraphs = [
@@ -218,6 +250,54 @@ def test_run_paragraph_alignment_pipeline_attaches_sentence_alignment_to_paragra
     assert paragraph_candidate.child_alignment_artifact.candidates[0].target_unit_ids == [
         f"{paragraph_candidate.candidate_id}__target_block-s-0001"
     ]
+
+
+def test_run_paragraph_alignment_pipeline_collects_profiling_sidecar() -> None:
+    source_snapshot = _snapshot("source", "pl", "source")
+    target_snapshot = ParsedCorpusSnapshot(
+        snapshot_id="target",
+        source_lang="cs",
+        title="Fixture",
+        metadata=IngestMetadata(
+            manifest_id="target-manifest",
+            source_file_ids=["target"],
+            parser="fixture",
+            parser_version="1",
+            parallel_text_scope=ParallelTextScope(scope_status="full"),
+        ),
+        chapters=[
+            Chapter(
+                id="target-ch-001",
+                index=1,
+                title="Chapter 1",
+                label="Chapter 1",
+                source_path=None,
+                paragraphs=[
+                    _paragraph("target-p-0001", 1, "alfa jedna"),
+                    _paragraph("target-p-0002", 2, "beta dva"),
+                ],
+            )
+        ],
+    )
+    profiler = create_alignment_profiler(source_snapshot, target_snapshot)
+
+    artifact = run_paragraph_alignment_pipeline(
+        source_snapshot,
+        target_snapshot,
+        FakeEmbeddingBackend(),
+        sentence_config=SentenceAlignerConfig(paragraph_config=ParagraphAlignerConfig()),
+        profiler=profiler,
+    )
+
+    summary = summarize_alignment_profiling(profiler.model())
+    chapter_profile = profiler.model().chapter_profiles[0]
+
+    assert artifact.chapter_alignments[0].alignment_level == "paragraph"
+    assert chapter_profile.paragraph_candidate_count == 2
+    assert chapter_profile.sentence_candidate_count == 2
+    assert chapter_profile.paragraph_alignment_seconds >= 0.0
+    assert chapter_profile.sentence_alignment_seconds >= 0.0
+    assert summary["seconds_per_source_paragraph"] >= 0.0
 
 
 def test_run_paragraph_alignment_pipeline_builds_sentence_alignment_for_grouped_paragraph_blocks() -> None:

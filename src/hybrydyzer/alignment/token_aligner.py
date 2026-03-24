@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from hybrydyzer.alignment.embeddings import EmbeddingBackend
+from hybrydyzer.alignment.profiling import AlignmentProfiler
 from hybrydyzer.dictionary.matcher import DictionaryMatcher
 from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentCandidate, CharacterSpan
 from hybrydyzer.text_analysis import AnalyzedSentence, AnalyzedToken
@@ -36,6 +37,7 @@ def attach_token_alignment_to_span_candidate(
     target_sentence_base_offset: int = 0,
     source_lang: str = "source",
     target_lang: str = "target",
+    profiler: AlignmentProfiler | None = None,
 ) -> None:
     source_tokens = _tokens_in_span(
         source_sentence,
@@ -60,6 +62,7 @@ def attach_token_alignment_to_span_candidate(
         target_base_offset=target_sentence_base_offset,
         source_lang=source_lang,
         target_lang=target_lang,
+        profiler=profiler,
     )
 
 
@@ -74,43 +77,52 @@ def attach_token_alignment_for_token_lists(
     target_base_offset: int = 0,
     source_lang: str = "source",
     target_lang: str = "target",
+    profiler: AlignmentProfiler | None = None,
 ) -> None:
+    if profiler is not None:
+        profiler.increment("token_source_count", len(source_tokens))
+        profiler.increment("token_target_count", len(target_tokens))
     candidates: list[AlignmentCandidate] = []
     candidate_index = 0
-    for source_token in source_tokens:
-        for target_token in target_tokens:
-            score_components = _score_token_pair(source_token, target_token, embedding_backend, config)
-            if score_components["total_score"] < config.min_token_alignment_confidence:
-                continue
-            candidate_index += 1
-            candidates.append(
-                AlignmentCandidate(
-                    candidate_id=f"{span_candidate.candidate_id}__tok-{candidate_index:04d}",
-                    candidate_type="token",
-                    source_unit_ids=[_token_unit_id(span_candidate.source_unit_ids[0], source_token)],
-                    target_unit_ids=[_token_unit_id(span_candidate.target_unit_ids[0], target_token)],
-                    source_span=CharacterSpan(
-                        char_start=source_base_offset + (source_token.char_start or 0),
-                        char_end=source_base_offset + (source_token.char_end or 0),
-                    ),
-                    target_span=CharacterSpan(
-                        char_start=target_base_offset + (target_token.char_start or 0),
-                        char_end=target_base_offset + (target_token.char_end or 0),
-                    ),
-                    alignment_confidence=score_components["total_score"],
-                    score_components=score_components,
-                    source_surface_text=source_token.surface,
-                    target_surface_text=target_token.surface,
-                    source_lemmas=[source_token.lemma],
-                    target_lemmas=[target_token.lemma],
+    with profiler.stage("token_alignment_seconds") if profiler is not None else _nullcontext():
+        for source_token in source_tokens:
+            for target_token in target_tokens:
+                if profiler is not None:
+                    profiler.increment("token_pair_scored_count")
+                score_components = _score_token_pair(source_token, target_token, embedding_backend, config)
+                if score_components["total_score"] < config.min_token_alignment_confidence:
+                    continue
+                candidate_index += 1
+                candidates.append(
+                    AlignmentCandidate(
+                        candidate_id=f"{span_candidate.candidate_id}__tok-{candidate_index:04d}",
+                        candidate_type="token",
+                        source_unit_ids=[_token_unit_id(span_candidate.source_unit_ids[0], source_token)],
+                        target_unit_ids=[_token_unit_id(span_candidate.target_unit_ids[0], target_token)],
+                        source_span=CharacterSpan(
+                            char_start=source_base_offset + (source_token.char_start or 0),
+                            char_end=source_base_offset + (source_token.char_end or 0),
+                        ),
+                        target_span=CharacterSpan(
+                            char_start=target_base_offset + (target_token.char_start or 0),
+                            char_end=target_base_offset + (target_token.char_end or 0),
+                        ),
+                        alignment_confidence=score_components["total_score"],
+                        score_components=score_components,
+                        source_surface_text=source_token.surface,
+                        target_surface_text=target_token.surface,
+                        source_lemmas=[source_token.lemma],
+                        target_lemmas=[target_token.lemma],
+                    )
                 )
-            )
 
     if not candidates:
         span_candidate.recursion_stop_reason = "no_token_matches"
         return
 
     candidates.sort(key=lambda candidate: candidate.alignment_confidence, reverse=True)
+    if profiler is not None:
+        profiler.increment("token_candidate_count", len(candidates))
     span_candidate.child_alignment_artifact = AlignmentArtifact(
         artifact_id=f"{span_candidate.candidate_id}__token_alignment",
         source_lang=source_lang,
@@ -120,6 +132,14 @@ def attach_token_alignment_for_token_lists(
         target_parent_unit_id=span_candidate.candidate_id,
         candidates=candidates,
     )
+
+
+class _nullcontext:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
 def _tokens_in_span(

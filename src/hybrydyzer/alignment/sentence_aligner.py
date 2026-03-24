@@ -7,6 +7,7 @@ from math import inf
 
 from hybrydyzer.alignment.embeddings import EmbeddingBackend
 from hybrydyzer.alignment.paragraph_aligner import ParagraphAlignerConfig, score_paragraph_pair_texts
+from hybrydyzer.alignment.profiling import AlignmentProfiler
 from hybrydyzer.alignment.span_aligner import SpanAlignerConfig, attach_span_alignment_to_sentence_candidate
 from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentCandidate, CharacterSpan
 from hybrydyzer.models.ingest import Paragraph, Sentence
@@ -28,6 +29,7 @@ def align_paragraph_sentences(
     *,
     source_lang: str = "source",
     target_lang: str = "target",
+    profiler: AlignmentProfiler | None = None,
 ) -> AlignmentArtifact:
     """Build a full-coverage sentence alignment inside one paragraph pair."""
 
@@ -37,35 +39,36 @@ def align_paragraph_sentences(
     target_count = len(target_sentences)
     _prepare_sentence_texts(source_sentences, target_sentences, embedding_backend, config.supported_moves)
 
-    dp: list[list[float]] = [[inf] * (target_count + 1) for _ in range(source_count + 1)]
-    backpointers: dict[tuple[int, int], tuple[int, int]] = {}
-    move_scores: dict[tuple[int, int], dict[str, float]] = {}
-    dp[0][0] = 0.0
+    with profiler.stage("sentence_alignment_seconds") if profiler is not None else _nullcontext():
+        dp: list[list[float]] = [[inf] * (target_count + 1) for _ in range(source_count + 1)]
+        backpointers: dict[tuple[int, int], tuple[int, int]] = {}
+        move_scores: dict[tuple[int, int], dict[str, float]] = {}
+        dp[0][0] = 0.0
 
-    for i in range(source_count + 1):
-        for j in range(target_count + 1):
-            if dp[i][j] == inf:
-                continue
-            for source_step, target_step in config.supported_moves:
-                next_i = i + source_step
-                next_j = j + target_step
-                if next_i > source_count or next_j > target_count:
+        for i in range(source_count + 1):
+            for j in range(target_count + 1):
+                if dp[i][j] == inf:
                     continue
-                source_group = source_sentences[i:next_i]
-                target_group = target_sentences[j:next_j]
-                score_components = _score_sentence_group(
-                    source_group,
-                    target_group,
-                    embedding_backend,
-                    config,
-                )
-                score = score_components["total_score"]
-                transition_cost = -score + config.grouping_penalty * (source_step + target_step - 2)
-                candidate_cost = dp[i][j] + transition_cost
-                if candidate_cost < dp[next_i][next_j]:
-                    dp[next_i][next_j] = candidate_cost
-                    backpointers[(next_i, next_j)] = (i, j)
-                    move_scores[(next_i, next_j)] = score_components
+                for source_step, target_step in config.supported_moves:
+                    next_i = i + source_step
+                    next_j = j + target_step
+                    if next_i > source_count or next_j > target_count:
+                        continue
+                    source_group = source_sentences[i:next_i]
+                    target_group = target_sentences[j:next_j]
+                    score_components = _score_sentence_group(
+                        source_group,
+                        target_group,
+                        embedding_backend,
+                        config,
+                    )
+                    score = score_components["total_score"]
+                    transition_cost = -score + config.grouping_penalty * (source_step + target_step - 2)
+                    candidate_cost = dp[i][j] + transition_cost
+                    if candidate_cost < dp[next_i][next_j]:
+                        dp[next_i][next_j] = candidate_cost
+                        backpointers[(next_i, next_j)] = (i, j)
+                        move_scores[(next_i, next_j)] = score_components
 
     if dp[source_count][target_count] == inf:
         msg = f"Could not align sentence pair {source_paragraph.id} -> {target_paragraph.id}"
@@ -112,11 +115,22 @@ def align_paragraph_sentences(
                 config=config.span_config,
                 source_lang=source_lang,
                 target_lang=target_lang,
+                profiler=profiler,
             )
         candidates.append(sentence_candidate)
         cursor = (prev_i, prev_j)
 
     candidates.reverse()
+    if profiler is not None:
+        profiler.increment("sentence_candidate_count", len(candidates))
+        profiler.increment(
+            "sentence_group_count",
+            sum(
+                1
+                for candidate in candidates
+                if len(candidate.source_unit_ids) > 1 or len(candidate.target_unit_ids) > 1
+            ),
+        )
     return AlignmentArtifact(
         artifact_id=f"{source_paragraph.id}__{target_paragraph.id}__sentence_alignment",
         source_lang=source_lang,
@@ -126,6 +140,14 @@ def align_paragraph_sentences(
         target_parent_unit_id=target_paragraph.id,
         candidates=candidates,
     )
+
+
+class _nullcontext:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
 @dataclass(frozen=True)
