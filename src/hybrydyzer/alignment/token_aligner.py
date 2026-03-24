@@ -50,6 +50,31 @@ def attach_token_alignment_to_span_candidate(
         allowed_pos=config.content_pos,
     )
 
+    attach_token_alignment_for_token_lists(
+        span_candidate,
+        source_tokens=source_tokens,
+        target_tokens=target_tokens,
+        embedding_backend=embedding_backend,
+        config=config,
+        source_base_offset=source_sentence_base_offset,
+        target_base_offset=target_sentence_base_offset,
+        source_lang=source_lang,
+        target_lang=target_lang,
+    )
+
+
+def attach_token_alignment_for_token_lists(
+    span_candidate: AlignmentCandidate,
+    *,
+    source_tokens: list[AnalyzedToken],
+    target_tokens: list[AnalyzedToken],
+    embedding_backend: EmbeddingBackend,
+    config: TokenAlignerConfig,
+    source_base_offset: int = 0,
+    target_base_offset: int = 0,
+    source_lang: str = "source",
+    target_lang: str = "target",
+) -> None:
     candidates: list[AlignmentCandidate] = []
     candidate_index = 0
     for source_token in source_tokens:
@@ -65,12 +90,12 @@ def attach_token_alignment_to_span_candidate(
                     source_unit_ids=[_token_unit_id(span_candidate.source_unit_ids[0], source_token)],
                     target_unit_ids=[_token_unit_id(span_candidate.target_unit_ids[0], target_token)],
                     source_span=CharacterSpan(
-                        char_start=source_sentence_base_offset + (source_token.char_start or 0),
-                        char_end=source_sentence_base_offset + (source_token.char_end or 0),
+                        char_start=source_base_offset + (source_token.char_start or 0),
+                        char_end=source_base_offset + (source_token.char_end or 0),
                     ),
                     target_span=CharacterSpan(
-                        char_start=target_sentence_base_offset + (target_token.char_start or 0),
-                        char_end=target_sentence_base_offset + (target_token.char_end or 0),
+                        char_start=target_base_offset + (target_token.char_start or 0),
+                        char_end=target_base_offset + (target_token.char_end or 0),
                     ),
                     alignment_confidence=score_components["total_score"],
                     score_components=score_components,

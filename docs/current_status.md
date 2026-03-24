@@ -88,6 +88,8 @@ To jest ważne dla downstream, żeby:
 
 - Jest uruchamiany tylko wtedy, gdy sentence candidate przechodzi warunek zejścia niżej.
 - Kandydaci spanowi są budowani z analizy składniowej.
+- Działa już nie tylko dla atomowych par `1:1`, ale też dla lokalnych bloków `1:n` i `n:1`.
+- W takich przypadkach system buduje wspólny blok zdań i porównuje wszystkie sensowne `subtree/span` z obu stron bloku.
 - To nie są już wyłącznie czyste subtree do liści.
 - Dopuszczane są też większe, składniowo spójne spany typu:
   - `wojak pije`
@@ -101,6 +103,7 @@ To jest ważne dla downstream, żeby:
 #### Token alignment
 
 - Jest wykonywany wewnątrz już dopasowanego `span`.
+- Dla `1:n` / `n:1` działa już na tokenach z całego lokalnego bloku zdań, nie tylko z pojedynczego zdania.
 - Jest głównie leksykalny.
 - Korzysta ze słownika lemma↔lemma, podobieństwa formy i embeddingów.
 - Uwzględnia też zgodność polaryzacji negacji.

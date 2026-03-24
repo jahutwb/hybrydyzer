@@ -312,6 +312,111 @@ def test_align_paragraph_sentences_marks_stop_reason_when_sentence_match_should_
     assert sentence_candidate.recursion_stop_reason == "low_alignment_confidence"
 
 
+def test_align_paragraph_sentences_attaches_span_alignment_for_non_atomic_sentence_group() -> None:
+    source = _paragraph("source-p-6b", "Dlugie pierwsze zdanie.", ["Dlugie pierwsze zdanie."])
+    target = _paragraph(
+        "target-p-6b",
+        "Prvni kratka cast. Druha cast.",
+        ["Prvni kratka cast.", "Druha cast."],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("Dlugie pierwsze zdanie.", "Prvni kratka cast. Druha cast."): 0.95,
+            ("pierwsze zdanie", "kratka cast"): 0.91,
+            ("zdanie", "cast"): 0.82,
+        }
+    )
+    analysis_backend = FakeAnalysisBackend(
+        {
+            ("pl", "Dlugie pierwsze zdanie."): TextAnalysis(
+                lang="pl",
+                text="Dlugie pierwsze zdanie.",
+                sentences=(
+                    AnalyzedSentence(
+                        index=1,
+                        text="Dlugie pierwsze zdanie.",
+                        char_start=0,
+                        char_end=len("Dlugie pierwsze zdanie."),
+                        tokens=(
+                            AnalyzedToken(1, 1, "Dlugie", "długi", "ADJ", 0, 6, 2, "amod"),
+                            AnalyzedToken(1, 2, "pierwsze", "pierwszy", "ADJ", 7, 15, 3, "amod"),
+                            AnalyzedToken(1, 3, "zdanie", "zdanie", "NOUN", 16, 22, None, "root"),
+                            AnalyzedToken(1, 4, ".", ".", "PUNCT", 22, 23, 3, "punct"),
+                        ),
+                    ),
+                ),
+                tokens=(),
+            ),
+            ("cs", "Prvni kratka cast. Druha cast."): TextAnalysis(
+                lang="cs",
+                text="Prvni kratka cast. Druha cast.",
+                sentences=(
+                    AnalyzedSentence(
+                        index=1,
+                        text="Prvni kratka cast.",
+                        char_start=0,
+                        char_end=18,
+                        tokens=(
+                            AnalyzedToken(1, 1, "Prvni", "první", "ADJ", 0, 5, 3, "amod"),
+                            AnalyzedToken(1, 2, "kratka", "krátký", "ADJ", 6, 12, 3, "amod"),
+                            AnalyzedToken(1, 3, "cast", "část", "NOUN", 13, 17, None, "root"),
+                            AnalyzedToken(1, 4, ".", ".", "PUNCT", 17, 18, 3, "punct"),
+                        ),
+                    ),
+                    AnalyzedSentence(
+                        index=2,
+                        text="Druha cast.",
+                        char_start=19,
+                        char_end=30,
+                        tokens=(
+                            AnalyzedToken(2, 1, "Druha", "druhý", "ADJ", 19, 24, 2, "amod"),
+                            AnalyzedToken(2, 2, "cast", "část", "NOUN", 25, 29, None, "root"),
+                            AnalyzedToken(2, 3, ".", ".", "PUNCT", 29, 30, 2, "punct"),
+                        ),
+                    ),
+                ),
+                tokens=(),
+            ),
+        }
+    )
+
+    artifact = align_paragraph_sentences(
+        source,
+        target,
+        backend,
+        SentenceAlignerConfig(
+            paragraph_config=ParagraphAlignerConfig(),
+            grouping_penalty=0.0,
+            supported_moves=((1, 2),),
+            span_config=SpanAlignerConfig(
+                analysis_backend=analysis_backend,
+                descent_config=SpanDescentConfig(
+                    min_alignment_confidence=0.7,
+                    min_embedding_similarity=0.7,
+                    min_lexical_coverage_bidirectional=0.0,
+                ),
+                token_config=TokenAlignerConfig(min_token_alignment_confidence=0.0),
+                token_descent_min_alignment_confidence=0.0,
+                token_descent_max_candidates=10,
+            ),
+        ),
+        source_lang="pl",
+        target_lang="cs",
+    )
+
+    sentence_candidate = artifact.candidates[0]
+    assert sentence_candidate.source_unit_ids == ["source-p-6b-s-0001"]
+    assert sentence_candidate.target_unit_ids == ["target-p-6b-s-0001", "target-p-6b-s-0002"]
+    assert sentence_candidate.recursion_stop_reason is None
+    assert sentence_candidate.child_alignment_artifact is not None
+    assert sentence_candidate.child_alignment_artifact.alignment_level == "span"
+    target_surface_texts = [
+        candidate.target_surface_text.strip()
+        for candidate in sentence_candidate.child_alignment_artifact.candidates
+    ]
+    assert "kratka cast" in target_surface_texts
+
+
 def test_align_paragraph_sentences_descends_to_token_only_for_best_non_overlapping_spans() -> None:
     source = _paragraph("source-p-7", "Stary wojak pije piwo.", ["Stary wojak pije piwo."])
     target = _paragraph("target-p-7", "Starý voják pije pivo.", ["Starý voják pije pivo."])
