@@ -1,0 +1,79 @@
+{
+  "snapshot_id": "snapshot_pl_szwejk_v1",
+  "source_lang": "pl",
+  "title": "Przygody dobrego wojaka Szwejka",
+  "metadata": {
+    "manifest_id": "manifest_pl_szwejk_epub_v1",
+    "source_file_ids": [
+      "src_pl_epub_001"
+    ],
+    "parser": "epub_ingest",
+    "parser_version": "0.1.0",
+    "warnings": [],
+    "primary_source_provenance": {
+      "container_path": "META-INF/container.xml",
+      "package_document_path": "OPS/content.opf",
+      "navigation_document_path": "OPS/nav.xhtml",
+      "unique_identifier": "https://pl.wikisource.org/wiki/Przygody_dobrego_wojaka_Szwejka"
+    },
+    "parallel_text_scope": {
+      "scope_status": "partial",
+      "common_source_span": {
+        "unit_kind": "chapter",
+        "start_unit_id": "book-pl-szwejk-ch-001",
+        "end_unit_id": "book-pl-szwejk-ch-029",
+        "start_char_offset": null,
+        "end_char_offset": null
+      },
+      "excess_source_spans": [
+        {
+          "unit_kind": "chapter",
+          "start_unit_id": "book-pl-szwejk-ch-030",
+          "end_unit_id": "book-pl-szwejk-ch-033",
+          "start_char_offset": null,
+          "end_char_offset": null
+        }
+      ],
+      "notes": [
+        "Zakres wspólny i nadmiarowy pozostaje jawnie opisany poza core."
+      ]
+    }
+  },
+  "chapters": [
+    {
+      "id": "book-pl-szwejk-ch-001",
+      "index": 1,
+      "title": "WSTĘP",
+      "label": "WSTĘP",
+      "source_path": "Text/intro.xhtml",
+      "paragraphs": [
+        {
+          "id": "book-pl-szwejk-ch-001-p-0001",
+          "index": 1,
+          "text": "Wielkie czasy wymagają wielkich ludzi.",
+          "char_start": 0,
+          "char_end": 38,
+          "source_fragments": [
+            {
+              "source_path": "Text/intro.xhtml",
+              "element_tag": "p",
+              "ordinal": 0,
+              "text_offset_start": 0,
+              "text_offset_end": 38
+            }
+          ],
+          "kind": "paragraph",
+          "sentences": [
+            {
+              "id": "book-pl-szwejk-ch-001-p-0001-s-0001",
+              "index": 1,
+              "text": "Wielkie czasy wymagają wielkich ludzi.",
+              "char_start": 0,
+              "char_end": 38
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

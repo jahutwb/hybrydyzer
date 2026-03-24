@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/render_validation_report.schema.json",
+  "title": "RenderValidationReport",
+  "type": "object",
+  "required": [
+    "errors",
+    "warnings",
+    "stats"
+  ],
+  "properties": {
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "stats": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

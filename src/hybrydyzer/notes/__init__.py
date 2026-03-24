@@ -1,0 +1,2 @@
+"""Notes and glossary package."""
+

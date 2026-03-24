@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "project": "generic-source-target",
+    "fixture": "multi_unit_excerpt",
+    "config_version": 1
+  },
+  "source_lang": "pl",
+  "target_lang": "cs",
+  "footnotes": [
+    {
+      "note_id": "note_001",
+      "source_unit_id": "source-book-ch-001-p-0001",
+      "candidate_id": "cand_intro_001",
+      "intro_id": "intro_001",
+      "note_type": "standard",
+      "anchor": {
+        "target_surface_form": "target",
+        "token_index_in_target": 0
+      },
+      "content": {
+        "target_fragment": "target",
+        "source_fragment": "source-equivalent",
+        "literal_translation": null,
+        "in_text_translation": null
+      }
+    }
+  ],
+  "glossary_entries": [
+    {
+      "target_lemma": "target",
+      "headword_target_display": "target",
+      "headword_source_display": "source-equivalent",
+      "display_sort_key": "target",
+      "first_source_unit_id": "source-book-ch-001-p-0001",
+      "first_note_id": "note_001",
+      "first_page_number": null,
+      "all_surface_forms_target": [
+        "target"
+      ]
+    }
+  ]
+}

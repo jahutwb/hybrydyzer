@@ -1,0 +1,184 @@
+"""Token-level alignment inside an already matched span candidate."""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+from hybrydyzer.alignment.embeddings import EmbeddingBackend
+from hybrydyzer.dictionary.matcher import DictionaryMatcher
+from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentCandidate, CharacterSpan
+from hybrydyzer.text_analysis import AnalyzedSentence, AnalyzedToken
+
+_DEFAULT_CONTENT_POS = frozenset({"NOUN", "PROPN", "VERB", "ADJ", "ADV", "NUM"})
+
+
+@dataclass(frozen=True)
+class TokenAlignerConfig:
+    min_token_alignment_confidence: float = 0.75
+    min_form_similarity: float = 0.55
+    min_semantic_similarity: float = 0.75
+    content_pos: frozenset[str] = _DEFAULT_CONTENT_POS
+    forward_matcher: DictionaryMatcher | None = None
+
+
+def attach_token_alignment_to_span_candidate(
+    span_candidate: AlignmentCandidate,
+    *,
+    source_sentence: AnalyzedSentence,
+    target_sentence: AnalyzedSentence,
+    embedding_backend: EmbeddingBackend,
+    config: TokenAlignerConfig,
+    source_sentence_base_offset: int = 0,
+    target_sentence_base_offset: int = 0,
+    source_lang: str = "source",
+    target_lang: str = "target",
+) -> None:
+    source_tokens = _tokens_in_span(
+        source_sentence,
+        span_candidate.source_span,
+        base_offset=source_sentence_base_offset,
+        allowed_pos=config.content_pos,
+    )
+    target_tokens = _tokens_in_span(
+        target_sentence,
+        span_candidate.target_span,
+        base_offset=target_sentence_base_offset,
+        allowed_pos=config.content_pos,
+    )
+
+    candidates: list[AlignmentCandidate] = []
+    candidate_index = 0
+    for source_token in source_tokens:
+        for target_token in target_tokens:
+            score_components = _score_token_pair(source_token, target_token, embedding_backend, config)
+            if score_components["total_score"] < config.min_token_alignment_confidence:
+                continue
+            candidate_index += 1
+            candidates.append(
+                AlignmentCandidate(
+                    candidate_id=f"{span_candidate.candidate_id}__tok-{candidate_index:04d}",
+                    candidate_type="token",
+                    source_unit_ids=[_token_unit_id(span_candidate.source_unit_ids[0], source_token)],
+                    target_unit_ids=[_token_unit_id(span_candidate.target_unit_ids[0], target_token)],
+                    source_span=CharacterSpan(
+                        char_start=source_sentence_base_offset + (source_token.char_start or 0),
+                        char_end=source_sentence_base_offset + (source_token.char_end or 0),
+                    ),
+                    target_span=CharacterSpan(
+                        char_start=target_sentence_base_offset + (target_token.char_start or 0),
+                        char_end=target_sentence_base_offset + (target_token.char_end or 0),
+                    ),
+                    alignment_confidence=score_components["total_score"],
+                    score_components=score_components,
+                    target_surface_text=target_token.surface,
+                    target_lemmas=[target_token.lemma],
+                )
+            )
+
+    if not candidates:
+        span_candidate.recursion_stop_reason = "no_token_matches"
+        return
+
+    candidates.sort(key=lambda candidate: candidate.alignment_confidence, reverse=True)
+    span_candidate.child_alignment_artifact = AlignmentArtifact(
+        artifact_id=f"{span_candidate.candidate_id}__token_alignment",
+        source_lang=source_lang,
+        target_lang=target_lang,
+        alignment_level="token",
+        source_parent_unit_id=span_candidate.candidate_id,
+        target_parent_unit_id=span_candidate.candidate_id,
+        candidates=candidates,
+    )
+
+
+def _tokens_in_span(
+    sentence: AnalyzedSentence,
+    span: CharacterSpan,
+    *,
+    base_offset: int,
+    allowed_pos: frozenset[str],
+) -> list[AnalyzedToken]:
+    tokens: list[AnalyzedToken] = []
+    for token in sentence.tokens:
+        if token.pos not in allowed_pos:
+            continue
+        if token.char_start is None or token.char_end is None:
+            continue
+        absolute_start = base_offset + token.char_start
+        absolute_end = base_offset + token.char_end
+        if absolute_start >= span.char_start and absolute_end <= span.char_end:
+            tokens.append(token)
+    return tokens
+
+
+def _score_token_pair(
+    source_token: AnalyzedToken,
+    target_token: AnalyzedToken,
+    embedding_backend: EmbeddingBackend,
+    config: TokenAlignerConfig,
+) -> dict[str, float]:
+    source_lemma = source_token.lemma or source_token.surface
+    target_lemma = target_token.lemma or target_token.surface
+    dictionary_match_kind = "none"
+    dictionary_match_score = 0.0
+    if config.forward_matcher is not None:
+        dictionary_match = config.forward_matcher.dictionary_match(source_lemma, target_lemma)
+        dictionary_match_kind = dictionary_match.match_kind
+        if dictionary_match.is_match:
+            dictionary_match_score = 1.0
+    normalized_lemma_match = 1.0 if _normalize(source_lemma) == _normalize(target_lemma) else 0.0
+    normalized_surface_match = (
+        1.0 if _normalize(source_token.surface) == _normalize(target_token.surface) else 0.0
+    )
+    form_similarity = max(
+        _sequence_similarity(_normalize(source_lemma), _normalize(target_lemma)),
+        _sequence_similarity(_normalize(source_token.surface), _normalize(target_token.surface)),
+    )
+    semantic_similarity = embedding_backend.similarity(source_token.surface, target_token.surface)
+    lexical_match_score = max(dictionary_match_score, normalized_lemma_match, normalized_surface_match)
+    if lexical_match_score == 0.0 and (
+        form_similarity >= config.min_form_similarity
+        and semantic_similarity >= config.min_semantic_similarity
+    ):
+        lexical_match_score = 0.85
+    if (
+        lexical_match_score == 0.0
+        and semantic_similarity >= 0.9
+        and source_token.pos is not None
+        and source_token.pos == target_token.pos
+    ):
+        lexical_match_score = 0.9
+    total_score = 0.7 * lexical_match_score + 0.15 * form_similarity + 0.15 * semantic_similarity
+    return {
+        "dictionary_match_score": dictionary_match_score,
+        "dictionary_match_kind_score": dictionary_match_score,
+        "lexical_match_score": lexical_match_score,
+        "form_similarity": form_similarity,
+        "embedding_similarity": semantic_similarity,
+        "total_score": total_score,
+    }
+
+
+def _normalize(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+def _sequence_similarity(left: str, right: str) -> float:
+    if not left or not right:
+        return 0.0
+    if left == right:
+        return 1.0
+    return SequenceMatcher(a=left, b=right).ratio()
+
+
+def _bigrams(text: str) -> set[str]:
+    if len(text) == 1:
+        return {text}
+    return {text[index : index + 2] for index in range(len(text) - 1)}
+
+
+def _token_unit_id(base_id: str, token: AnalyzedToken) -> str:
+    return f"{base_id}#tok-{token.token_index:04d}"

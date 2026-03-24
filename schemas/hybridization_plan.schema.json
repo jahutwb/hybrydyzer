@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/hybridization_plan.schema.json",
+  "title": "HybridizationPlan",
+  "type": "object",
+  "required": [
+    "metadata",
+    "source_lang",
+    "target_lang",
+    "unit_decisions",
+    "selected_candidates",
+    "intro_annotations",
+    "lemma_index"
+  ],
+  "properties": {
+    "metadata": {
+      "type": "object"
+    },
+    "source_lang": {
+      "type": "string"
+    },
+    "target_lang": {
+      "type": "string"
+    },
+    "curve_trace": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["x", "g_local", "G_target", "H_actual", "error"],
+        "properties": {
+          "x": { "type": "number", "minimum": 0, "maximum": 1 },
+          "g_local": { "type": "number", "minimum": 0 },
+          "G_target": { "type": "number", "minimum": 0, "maximum": 1 },
+          "H_actual": { "type": "number", "minimum": 0, "maximum": 1 },
+          "error": { "type": "number", "minimum": 0 }
+        },
+        "additionalProperties": true
+      }
+    },
+    "unit_decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source_unit_id",
+          "x_end",
+          "G_target",
+          "H_before",
+          "H_after",
+          "selected_candidate_ids"
+        ],
+        "properties": {
+          "source_unit_id": { "type": "string" },
+          "parent_unit_id": { "type": "string" },
+          "x_end": { "type": "number", "minimum": 0, "maximum": 1 },
+          "g_local": { "type": "number" },
+          "G_target": { "type": "number" },
+          "H_before": { "type": "number" },
+          "H_after": { "type": "number" },
+          "error_before": { "type": "number" },
+          "error_after": { "type": "number" },
+          "selected_candidate_ids": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "free_candidate_ids": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "budget_candidate_ids": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "selected_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "candidate_id",
+          "source_unit_id",
+          "candidate_type",
+          "application_order",
+          "source_span",
+          "covered_source_positions",
+          "target_surface_text",
+          "alignment_confidence"
+        ],
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "source_unit_id": { "type": "string" },
+          "parent_unit_id": { "type": "string" },
+          "candidate_type": {
+            "enum": ["token", "span", "sentence", "paragraph"]
+          },
+          "selection_mode": {
+            "enum": ["free", "budget"]
+          },
+          "application_order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_span": {
+            "type": "object",
+            "required": ["start_char", "end_char", "surface"],
+            "properties": {
+              "start_char": { "type": "integer", "minimum": 0 },
+              "end_char": { "type": "integer", "minimum": 0 },
+              "surface": { "type": "string" }
+            },
+            "additionalProperties": true
+          },
+          "covered_source_positions": {
+            "type": "array",
+            "items": {
+              "type": ["integer", "string"]
+            }
+          },
+          "target_surface_text": {
+            "type": "string"
+          },
+          "target_lemmas": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "alignment_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "new_target_lemmas": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "intro_annotations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "intro_id",
+          "candidate_id",
+          "source_unit_id",
+          "target_lemma",
+          "char_span_in_target"
+        ],
+        "properties": {
+          "intro_id": { "type": "string" },
+          "candidate_id": { "type": "string" },
+          "source_unit_id": { "type": "string" },
+          "note_id": { "type": ["string", "null"] },
+          "target_lemma": { "type": "string" },
+          "target_surface_form": { "type": "string" },
+          "token_index_in_target": { "type": "integer", "minimum": 0 },
+          "char_span_in_target": {
+            "type": "object",
+            "required": ["start_char", "end_char"],
+            "properties": {
+              "start_char": { "type": "integer", "minimum": 0 },
+              "end_char": { "type": "integer", "minimum": 0 }
+            },
+            "additionalProperties": true
+          },
+          "is_intro": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "lemma_index": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target_lemma",
+          "headword_target_display",
+          "headword_source_display",
+          "first_candidate_id",
+          "first_source_unit_id"
+        ],
+        "properties": {
+          "target_lemma": { "type": "string" },
+          "headword_target_display": { "type": "string" },
+          "headword_source_display": { "type": "string" },
+          "display_sort_key": { "type": "string" },
+          "first_candidate_id": { "type": "string" },
+          "first_source_unit_id": { "type": "string" },
+          "first_note_id": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

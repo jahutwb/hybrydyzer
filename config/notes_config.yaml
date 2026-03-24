@@ -1,0 +1,40 @@
+version: 1
+
+similarity:
+  primary_mode: token_alignment_if_available
+  fallback_mode: lemma_translation_similarity
+  thresholds:
+    no_note_if_similarity_gte: 0.78
+    force_note_if_similarity_lt: 0.52
+  gray_zone:
+    enabled: true
+    range: [0.52, 0.78]
+    decision_rule: use_note_need_score
+
+note_need_score:
+  enabled: true
+  weights:
+    inverse_similarity: 0.50
+    idiomaticity: 0.25
+    rarity: 0.15
+    morphology_gap: 0.10
+  threshold: 0.45
+
+policies:
+  trigger_only_on_intro_annotation: true
+  one_anchor_per_introduced_lemma: true
+  skip_note_for_familiar_lemma: true
+  allow_glossary_entry_without_note: true
+  prefer_standard_note_when_possible: true
+  use_idiomatic_note_when_literal_and_in_text_translation_diverge: true
+
+format:
+  standard_template: "<target fragment> — <source fragment>"
+  idiomatic_template: "<target fragment> — <literal translation>; <in-text translation>"
+  max_display_length: 160
+
+outputs:
+  require_footnotes: true
+  require_glossary_entries: true
+  require_note_anchor_mapping: true
+  glossary_sort_key_field: display_sort_key

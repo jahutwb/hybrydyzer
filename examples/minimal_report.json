@@ -1,0 +1,77 @@
+{
+  "global_metrics": {
+    "final_target_exposure": 0.6,
+    "target_final_target_exposure": 0.58,
+    "mean_absolute_error": 0.023,
+    "selected_candidates": 2,
+    "introduced_target_lemmas": 1
+  },
+  "curve_data": {
+    "x": [
+      0.12,
+      0.48
+    ],
+    "g_local": [
+      0.1,
+      0.3
+    ],
+    "G": [
+      0.06,
+      0.24
+    ],
+    "H": [
+      0.04,
+      0.27
+    ],
+    "error": [
+      0.02,
+      0.03
+    ]
+  },
+  "unit_stats": [
+    {
+      "unit_id": "source-book-ch-001",
+      "actual_target_exposure": 0.04,
+      "target_target_exposure": 0.06
+    },
+    {
+      "unit_id": "source-book-ch-002",
+      "actual_target_exposure": 0.27,
+      "target_target_exposure": 0.24
+    }
+  ],
+  "candidate_stats": {
+    "by_type_marginal_gain": {
+      "token": 0.07,
+      "span": 0.04,
+      "sentence": 0.0,
+      "paragraph": 0.0
+    },
+    "by_selection_mode": {
+      "free": 1,
+      "budget": 1
+    }
+  },
+  "distributions": {
+    "alignment_confidence_all": [
+      0.62,
+      0.7,
+      0.91,
+      0.97
+    ],
+    "alignment_confidence_selected": [
+      0.91,
+      0.97
+    ],
+    "familiar_target_lemmas_growth": [
+      [
+        0.12,
+        1
+      ]
+    ]
+  },
+  "config_snapshot": {
+    "report_format": "html",
+    "single_file_html": true
+  }
+}

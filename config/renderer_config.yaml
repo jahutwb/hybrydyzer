@@ -1,0 +1,39 @@
+version: 1
+
+project:
+  title: "Hybridized source→target document"
+  author: "automated pipeline"
+
+document_structure:
+  mode: multipart
+  part_source: metadata_or_config
+  chapter_starts_on_new_page: true
+  include_toc: true
+  include_glossary: true
+
+typography:
+  source:
+    family_macro: sourcetext
+  target:
+    family_macro: targettext
+    repeated_macro: targetplain
+    introduced_macro: targetnew
+    introduced_with_note_macro: targetnote
+  bold_only_for_intro_target: true
+
+backend:
+  type: latex
+  engine: xelatex
+  compile_passes: 2
+  fail_on_missing_placeholder: true
+  placeholders:
+    document_content: "%%DOCUMENT_CONTENT%%"
+    glossary_content: "%%GLOSSARY_CONTENT%%"
+  escape_text_fields_by_default: true
+
+validation:
+  fail_on_overlap: true
+  fail_on_missing_note_anchor: true
+  fail_on_anchor_without_note: true
+  fail_on_missing_source_span_match: true
+  fail_on_empty_target_text_unless_noop: true

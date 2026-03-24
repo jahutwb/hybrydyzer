@@ -1,0 +1,427 @@
+{
+  "$defs": {
+    "Chapter": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "source_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Path"
+        },
+        "paragraphs": {
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          },
+          "title": "Paragraphs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "index",
+        "title",
+        "paragraphs"
+      ],
+      "title": "Chapter",
+      "type": "object"
+    },
+    "EpubSourceProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "container_path": {
+          "title": "Container Path",
+          "type": "string"
+        },
+        "package_document_path": {
+          "title": "Package Document Path",
+          "type": "string"
+        },
+        "navigation_document_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Navigation Document Path"
+        },
+        "unique_identifier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unique Identifier"
+        }
+      },
+      "required": [
+        "container_path",
+        "package_document_path"
+      ],
+      "title": "EpubSourceProvenance",
+      "type": "object"
+    },
+    "IngestMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "manifest_id": {
+          "title": "Manifest Id",
+          "type": "string"
+        },
+        "source_file_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Source File Ids",
+          "type": "array"
+        },
+        "parser": {
+          "title": "Parser",
+          "type": "string"
+        },
+        "parser_version": {
+          "title": "Parser Version",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "primary_source_provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EpubSourceProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parallel_text_scope": {
+          "$ref": "#/$defs/ParallelTextScope"
+        }
+      },
+      "required": [
+        "manifest_id",
+        "source_file_ids",
+        "parser",
+        "parser_version",
+        "parallel_text_scope"
+      ],
+      "title": "IngestMetadata",
+      "type": "object"
+    },
+    "Paragraph": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "char_start": {
+          "minimum": 0,
+          "title": "Char Start",
+          "type": "integer"
+        },
+        "char_end": {
+          "minimum": 0,
+          "title": "Char End",
+          "type": "integer"
+        },
+        "sentences": {
+          "items": {
+            "$ref": "#/$defs/Sentence"
+          },
+          "title": "Sentences",
+          "type": "array"
+        },
+        "source_fragments": {
+          "items": {
+            "$ref": "#/$defs/SourceFragment"
+          },
+          "title": "Source Fragments",
+          "type": "array"
+        },
+        "kind": {
+          "default": "paragraph",
+          "enum": [
+            "paragraph",
+            "heading",
+            "quote"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "index",
+        "text",
+        "char_start",
+        "char_end",
+        "sentences"
+      ],
+      "title": "Paragraph",
+      "type": "object"
+    },
+    "ParallelTextScope": {
+      "additionalProperties": false,
+      "properties": {
+        "scope_status": {
+          "enum": [
+            "unknown",
+            "full",
+            "partial"
+          ],
+          "title": "Scope Status",
+          "type": "string"
+        },
+        "common_source_span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceSpan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "excess_source_spans": {
+          "items": {
+            "$ref": "#/$defs/SourceSpan"
+          },
+          "title": "Excess Source Spans",
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope_status"
+      ],
+      "title": "ParallelTextScope",
+      "type": "object"
+    },
+    "Sentence": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "char_start": {
+          "minimum": 0,
+          "title": "Char Start",
+          "type": "integer"
+        },
+        "char_end": {
+          "minimum": 0,
+          "title": "Char End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "index",
+        "text",
+        "char_start",
+        "char_end"
+      ],
+      "title": "Sentence",
+      "type": "object"
+    },
+    "SourceFragment": {
+      "additionalProperties": false,
+      "properties": {
+        "source_path": {
+          "title": "Source Path",
+          "type": "string"
+        },
+        "element_tag": {
+          "title": "Element Tag",
+          "type": "string"
+        },
+        "ordinal": {
+          "minimum": 0,
+          "title": "Ordinal",
+          "type": "integer"
+        },
+        "text_offset_start": {
+          "minimum": 0,
+          "title": "Text Offset Start",
+          "type": "integer"
+        },
+        "text_offset_end": {
+          "minimum": 0,
+          "title": "Text Offset End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_path",
+        "element_tag",
+        "ordinal",
+        "text_offset_start",
+        "text_offset_end"
+      ],
+      "title": "SourceFragment",
+      "type": "object"
+    },
+    "SourceSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "unit_kind": {
+          "enum": [
+            "chapter",
+            "paragraph",
+            "sentence"
+          ],
+          "title": "Unit Kind",
+          "type": "string"
+        },
+        "start_unit_id": {
+          "title": "Start Unit Id",
+          "type": "string"
+        },
+        "end_unit_id": {
+          "title": "End Unit Id",
+          "type": "string"
+        },
+        "start_char_offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Char Offset"
+        },
+        "end_char_offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Char Offset"
+        }
+      },
+      "required": [
+        "unit_kind",
+        "start_unit_id",
+        "end_unit_id"
+      ],
+      "title": "SourceSpan",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "snapshot_id": {
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "source_lang": {
+      "title": "Source Lang",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/IngestMetadata"
+    },
+    "chapters": {
+      "items": {
+        "$ref": "#/$defs/Chapter"
+      },
+      "title": "Chapters",
+      "type": "array"
+    }
+  },
+  "required": [
+    "snapshot_id",
+    "source_lang",
+    "title",
+    "metadata",
+    "chapters"
+  ],
+  "title": "ParsedCorpusSnapshot",
+  "type": "object"
+}

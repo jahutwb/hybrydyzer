@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/notes_glossary_plan.schema.json",
+  "title": "NotesGlossaryPlan",
+  "type": "object",
+  "required": [
+    "metadata",
+    "footnotes",
+    "glossary_entries"
+  ],
+  "properties": {
+    "metadata": {
+      "type": "object"
+    },
+    "source_lang": {
+      "type": "string"
+    },
+    "target_lang": {
+      "type": "string"
+    },
+    "footnotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "note_id",
+          "source_unit_id",
+          "candidate_id",
+          "intro_id",
+          "note_type",
+          "anchor",
+          "content"
+        ],
+        "properties": {
+          "note_id": { "type": "string" },
+          "source_unit_id": { "type": "string" },
+          "candidate_id": { "type": "string" },
+          "intro_id": { "type": "string" },
+          "note_type": {
+            "enum": ["standard", "idiomatic"]
+          },
+          "anchor": {
+            "type": "object",
+            "required": [
+              "target_surface_form",
+              "token_index_in_target"
+            ],
+            "properties": {
+              "target_surface_form": { "type": "string" },
+              "token_index_in_target": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": true
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "target_fragment": { "type": "string" },
+              "source_fragment": { "type": "string" },
+              "literal_translation": {
+                "type": ["string", "null"]
+              },
+              "in_text_translation": {
+                "type": ["string", "null"]
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "glossary_entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target_lemma",
+          "headword_target_display",
+          "headword_source_display",
+          "first_source_unit_id"
+        ],
+        "properties": {
+          "target_lemma": { "type": "string" },
+          "headword_target_display": { "type": "string" },
+          "headword_source_display": { "type": "string" },
+          "display_sort_key": { "type": "string" },
+          "first_source_unit_id": { "type": "string" },
+          "first_note_id": {
+            "type": ["string", "null"]
+          },
+          "first_page_number": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
+          "all_surface_forms_target": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

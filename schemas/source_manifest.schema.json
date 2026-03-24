@@ -1,0 +1,164 @@
+{
+  "$defs": {
+    "EpubSourceProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "container_path": {
+          "title": "Container Path",
+          "type": "string"
+        },
+        "package_document_path": {
+          "title": "Package Document Path",
+          "type": "string"
+        },
+        "navigation_document_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Navigation Document Path"
+        },
+        "unique_identifier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unique Identifier"
+        }
+      },
+      "required": [
+        "container_path",
+        "package_document_path"
+      ],
+      "title": "EpubSourceProvenance",
+      "type": "object"
+    },
+    "SourceFile": {
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "media_type": {
+          "title": "Media Type",
+          "type": "string"
+        },
+        "source_lang": {
+          "title": "Source Lang",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "primary",
+            "reference"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "checksum_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checksum Sha256"
+        },
+        "byte_size": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Byte Size"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EpubSourceProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "file_id",
+        "path",
+        "media_type",
+        "source_lang",
+        "role"
+      ],
+      "title": "SourceFile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "manifest_id": {
+      "title": "Manifest Id",
+      "type": "string"
+    },
+    "source_lang": {
+      "title": "Source Lang",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "source_files": {
+      "items": {
+        "$ref": "#/$defs/SourceFile"
+      },
+      "title": "Source Files",
+      "type": "array"
+    },
+    "ingest_config_version": {
+      "minimum": 1,
+      "title": "Ingest Config Version",
+      "type": "integer"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "manifest_id",
+    "source_lang",
+    "title",
+    "source_files",
+    "ingest_config_version"
+  ],
+  "title": "SourceManifest",
+  "type": "object"
+}

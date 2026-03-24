@@ -1,0 +1,17 @@
+{
+  "dictionary_id": "kaikki_pl_cs",
+  "source_lang": "pl",
+  "target_lang": "cs",
+  "entries": {
+    "dobry": {
+      "source_lemma": "dobry",
+      "target_lemmas": ["dobrý"],
+      "pos": "adj"
+    },
+    "wojak": {
+      "source_lemma": "wojak",
+      "target_lemmas": ["voják", "vojín"],
+      "pos": "noun"
+    }
+  }
+}

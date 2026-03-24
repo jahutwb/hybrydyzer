@@ -1,0 +1,18 @@
+{
+  "name": "multi_unit_excerpt",
+  "description": "Minimalny fixture E2E na kilku jednostkach z różnych miejsc tekstu.",
+  "source_unit_ids": [
+    "source-book-ch-001-p-0001",
+    "source-book-ch-002-p-0007"
+  ],
+  "expected_scenarios": [
+    "introdukcja bez przypisu",
+    "kandydat free",
+    "introdukcja z przypisem standardowym",
+    "wpis słowniczka z first_note_id ustawionym"
+  ],
+  "deployment_profile_example": {
+    "language_pair_profile": "pl-cs",
+    "book_profile": "szwejk"
+  }
+}

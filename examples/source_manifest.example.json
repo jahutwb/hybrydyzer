@@ -1,0 +1,26 @@
+{
+  "manifest_id": "manifest_pl_szwejk_epub_v1",
+  "source_lang": "pl",
+  "title": "Przygody dobrego wojaka Szwejka",
+  "source_files": [
+    {
+      "file_id": "src_pl_epub_001",
+      "path": "raw_texts/pl/Przygody_dobrego_wojaka_Szwejka.epub",
+      "media_type": "application/epub+zip",
+      "source_lang": "pl",
+      "role": "primary",
+      "checksum_sha256": null,
+      "byte_size": 0,
+      "provenance": {
+        "container_path": "META-INF/container.xml",
+        "package_document_path": "OPS/content.opf",
+        "navigation_document_path": "OPS/nav.xhtml",
+        "unique_identifier": "https://pl.wikisource.org/wiki/Przygody_dobrego_wojaka_Szwejka"
+      }
+    }
+  ],
+  "ingest_config_version": 1,
+  "notes": [
+    "Primary source for first deployment."
+  ]
+}

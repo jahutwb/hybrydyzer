@@ -1,0 +1,37 @@
+{
+  "benchmark_id": "szwejk_paragraph_pairs_v1",
+  "source_lang": "pl",
+  "target_lang": "cs",
+  "examples": [
+    {
+      "example_id": "intro_1",
+      "chapter_index": 1,
+      "source_paragraph_id": "book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-001-p-0001",
+      "target_paragraph_id": "book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-001-p-0001"
+    },
+    {
+      "example_id": "intro_2",
+      "chapter_index": 1,
+      "source_paragraph_id": "book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-001-p-0002",
+      "target_paragraph_id": "book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-001-p-0002"
+    },
+    {
+      "example_id": "ch2_1",
+      "chapter_index": 2,
+      "source_paragraph_id": "book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-002-p-0001",
+      "target_paragraph_id": "book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-002-p-0001"
+    },
+    {
+      "example_id": "ch2_2",
+      "chapter_index": 2,
+      "source_paragraph_id": "book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-002-p-0002",
+      "target_paragraph_id": "book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-002-p-0002"
+    },
+    {
+      "example_id": "cutoff_393",
+      "chapter_index": 29,
+      "source_paragraph_id": "book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-029-p-0393",
+      "target_paragraph_id": "book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-029-p-0314"
+    }
+  ]
+}

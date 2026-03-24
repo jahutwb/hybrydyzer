@@ -1,0 +1,5 @@
+language_pair_profile_id: pl-cs
+source_lang: pl
+target_lang: cs
+lemmatizer_backend: stanza
+dictionary_resource_path: src/hybrydyzer/profiles/language_pairs/pl-cs_dictionary.json

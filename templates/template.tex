@@ -1,0 +1,105 @@
+% ============================================
+% Hybrid source–target document template
+% Generic starter template with placeholders
+% ============================================
+
+\documentclass[11pt,oneside,openany]{memoir}
+
+% ---------- Engine / language ----------
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{english}
+
+% ---------- Typography ----------
+\usepackage{graphicx}
+\usepackage{multicol}
+\usepackage[perpage,stable,bottom]{footmisc}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+% ---------- Page size ----------
+\setstocksize{198mm}{129mm}
+\settrimmedsize{198mm}{129mm}{*}
+\settypeblocksize{*}{94mm}{*}
+\setlrmarginsandblock{20mm}{15mm}{*}
+\setulmarginsandblock{18mm}{25mm}{*}
+\setheadfoot{16pt}{18pt}
+\checkandfixthelayout
+
+\pagestyle{plain}
+
+% ---------- Fonts ----------
+\setmainfont{TeX Gyre Pagella}
+\newfontfamily\TargetFont{TeX Gyre Heros}[Scale=MatchLowercase]
+
+% ---------- Paragraph rhythm ----------
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt}
+\linespread{1.16}\selectfont
+\emergencystretch=1.5em
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+
+% ---------- Footnotes ----------
+\setlength{\footmarkwidth}{1.8em}
+\setlength{\footmarksep}{0.3em}
+\footnotesep=0.7\baselineskip
+
+% ---------- Chapter style ----------
+\chapterstyle{section}
+\renewcommand{\chapnamefont}{\normalfont\small\scshape\centering}
+\renewcommand{\chapnumfont}{\normalfont\Large\bfseries\centering}
+\renewcommand{\chaptitlefont}{\normalfont\huge\bfseries\centering}
+\renewcommand{\printchaptername}{\chapnamefont \chaptername}
+\renewcommand{\printchapternum}{\par\chapnumfont \thechapter\par}
+\renewcommand{\afterchapternum}{\vskip 0.8\baselineskip}
+\renewcommand{\printchaptertitle}[1]{\chaptitlefont #1\par}
+\renewcommand{\afterchaptertitle}{\vskip 1.5\baselineskip}
+
+% ---------- Inline target style ----------
+\newcommand{\targettext}[1]{{%
+  \TargetFont
+  \fontsize{10.45pt}{14.2pt}\selectfont
+  \color[HTML]{3A3A3A}%
+  \addfontfeatures{LetterSpace=4}%
+  #1%
+}}
+
+\newcommand{\targetnote}[2]{\textbf{\targettext{#1}}\footnote{#2}}
+\newcommand{\targetnew}[1]{\textbf{\targettext{#1}}}
+\newcommand{\targetplain}[1]{\targettext{#1}}
+\newcommand{\sourcetext}[1]{#1}
+
+\begin{document}
+
+\frontmatter
+
+\thispagestyle{empty}
+\vspace*{\fill}
+\begin{center}
+{\Huge\bfseries %%DOCUMENT_TITLE%%\par}
+\vspace{1.5cm}
+{\Large %%DOCUMENT_AUTHOR%%\par}
+\vspace{1cm}
+{\large %%DOCUMENT_SUBTITLE%%\par}
+\end{center}
+\vspace*{\fill}
+\clearpage
+
+\tableofcontents*
+\clearpage
+
+\mainmatter
+
+%%DOCUMENT_CONTENT%%
+
+\backmatter
+
+\chapter{Glossary}
+
+%%GLOSSARY_CONTENT%%
+
+%%META_CONTENT%%
+
+\end{document}

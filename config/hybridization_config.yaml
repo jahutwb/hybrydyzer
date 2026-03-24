@@ -1,0 +1,91 @@
+version: 1
+
+source_lang: pl
+target_lang: cs
+reader_profile: default_reader
+
+# Sterowanie przebiegiem targetyzacji odbywa się przez funkcję chwilowej ekspozycji g(x).
+# Funkcja skumulowana G(x) jest z niej wyprowadzana przez całkowanie i normalizację do [0, 1].
+# Nie ustawiamy G(x) niezależnie od g(x), chyba że eksperyment jawnie włącza override.
+
+target_curve:
+  mode: derived_from_instant_curve
+  instant_curve:
+    type: piecewise_linear
+    points:
+      - [0.00, 0.08]
+      - [0.15, 0.12]
+      - [0.35, 0.22]
+      - [0.60, 0.40]
+      - [0.85, 0.68]
+      - [1.00, 0.95]
+  normalization:
+    enforce_g0: true
+    enforce_g1: true
+    normalize_integral_to_one: true
+  evaluation:
+    x_reference: source_unit_end
+    sampling: source_unit_boundaries
+  allowed_curve_types:
+    - linear
+    - power
+    - sigmoid
+    - piecewise_linear
+    - control_points_manual
+
+selection_policy:
+  free:
+    enabled: true
+    require_all_lemmas_familiar: true
+    prefer_larger_candidate_on_full_containment: true
+    report_partial_overlap_cases: true
+  budget:
+    enabled: true
+    iterative: true
+    only_if_error_improves: true
+    stop_when_no_candidate_reduces_error: true
+
+thresholds:
+  min_alignment_confidence:
+    token: 0.72
+    span: 0.68
+    sentence: 0.74
+    paragraph: 0.80
+  min_candidate_score: 0.55
+  min_anchor_quality: 0.60
+  max_relative_overshoot_after_budget_step: 0.08
+
+weights:
+  candidate_score:
+    error_improvement: 0.42
+    alignment_confidence: 0.23
+    marginal_gain: 0.20
+    novelty_bonus: 0.10
+    style_penalty: -0.05
+
+constraints:
+  forbid_source_overlap_in_selected_candidates: true
+  allow_overshoot_if_error_decreases: true
+  target_exposure_is_measured_on_source_coverage: true
+  progress_unit: normalized_source_progress
+
+familiarity:
+  introduction:
+    max_new_lemmas_per_candidate: 3
+    max_new_lemmas_per_source_unit: 4
+  reintroduction:
+    enabled: true
+    count_repeated_selected_lemma_as_new: false
+
+outputs:
+  require_unit_decisions: true
+  require_selected_candidates: true
+  require_intro_annotations: true
+  require_lemma_index: true
+  require_curve_trace: true
+  curve_trace_fields:
+    - x
+    - g_local
+    - G_target
+    - H_actual
+    - error

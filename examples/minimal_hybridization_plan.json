@@ -1,0 +1,140 @@
+{
+  "metadata": {
+    "project": "generic-source-target",
+    "fixture": "multi_unit_excerpt",
+    "config_version": 1
+  },
+  "source_lang": "pl",
+  "target_lang": "cs",
+  "curve_trace": [
+    {
+      "x": 0.12,
+      "g_local": 0.1,
+      "G_target": 0.06,
+      "H_actual": 0.04,
+      "error": 0.02
+    },
+    {
+      "x": 0.48,
+      "g_local": 0.3,
+      "G_target": 0.24,
+      "H_actual": 0.27,
+      "error": 0.03
+    }
+  ],
+  "unit_decisions": [
+    {
+      "source_unit_id": "source-book-ch-001-p-0001",
+      "parent_unit_id": "source-book-ch-001",
+      "x_end": 0.12,
+      "g_local": 0.1,
+      "G_target": 0.06,
+      "H_before": 0.0,
+      "H_after": 0.04,
+      "error_before": 0.06,
+      "error_after": 0.02,
+      "selected_candidate_ids": [
+        "cand_intro_001"
+      ],
+      "free_candidate_ids": [],
+      "budget_candidate_ids": [
+        "cand_intro_001"
+      ]
+    },
+    {
+      "source_unit_id": "source-book-ch-002-p-0007",
+      "parent_unit_id": "source-book-ch-002",
+      "x_end": 0.48,
+      "g_local": 0.3,
+      "G_target": 0.24,
+      "H_before": 0.2,
+      "H_after": 0.27,
+      "error_before": 0.04,
+      "error_after": 0.03,
+      "selected_candidate_ids": [
+        "cand_free_002"
+      ],
+      "free_candidate_ids": [
+        "cand_free_002"
+      ],
+      "budget_candidate_ids": []
+    }
+  ],
+  "selected_candidates": [
+    {
+      "candidate_id": "cand_intro_001",
+      "source_unit_id": "source-book-ch-001-p-0001",
+      "parent_unit_id": "source-book-ch-001",
+      "candidate_type": "span",
+      "selection_mode": "budget",
+      "application_order": 1,
+      "source_span": {
+        "start_char": 0,
+        "end_char": 12,
+        "surface": "source text"
+      },
+      "covered_source_positions": [
+        0,
+        1
+      ],
+      "target_surface_text": "target text",
+      "target_lemmas": [
+        "target",
+        "text"
+      ],
+      "alignment_confidence": 0.91,
+      "new_target_lemmas": [
+        "target"
+      ]
+    },
+    {
+      "candidate_id": "cand_free_002",
+      "source_unit_id": "source-book-ch-002-p-0007",
+      "parent_unit_id": "source-book-ch-002",
+      "candidate_type": "token",
+      "selection_mode": "free",
+      "application_order": 2,
+      "source_span": {
+        "start_char": 16,
+        "end_char": 20,
+        "surface": "name"
+      },
+      "covered_source_positions": [
+        8
+      ],
+      "target_surface_text": "name_variant",
+      "target_lemmas": [
+        "name_variant"
+      ],
+      "alignment_confidence": 0.97,
+      "new_target_lemmas": []
+    }
+  ],
+  "intro_annotations": [
+    {
+      "intro_id": "intro_001",
+      "candidate_id": "cand_intro_001",
+      "source_unit_id": "source-book-ch-001-p-0001",
+      "note_id": "note_001",
+      "target_lemma": "target",
+      "target_surface_form": "target",
+      "token_index_in_target": 0,
+      "char_span_in_target": {
+        "start_char": 0,
+        "end_char": 6
+      },
+      "is_intro": true
+    }
+  ],
+  "lemma_index": [
+    {
+      "target_lemma": "target",
+      "headword_target_display": "target",
+      "headword_source_display": "source-equivalent",
+      "display_sort_key": "target",
+      "first_candidate_id": "cand_intro_001",
+      "first_source_unit_id": "source-book-ch-001-p-0001",
+      "first_note_id": "note_001"
+    }
+  ]
+}

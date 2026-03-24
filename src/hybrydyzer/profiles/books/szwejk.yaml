@@ -1,0 +1,27 @@
+book_profile_id: szwejk
+title: Szwejk
+parallel_text_scopes:
+  pl:
+    scope_status: partial
+    common_source_span:
+      unit_kind: paragraph
+      start_unit_id: book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-001-p-0001
+      end_unit_id: book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-029-p-0393
+    excess_source_spans:
+      - unit_kind: paragraph
+        start_unit_id: book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-029-p-0394
+        end_unit_id: book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-029-p-0445
+      - unit_kind: chapter
+        start_unit_id: book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-030
+        end_unit_id: book-pl-przygody-dobrego-wojaka-szwejka-podczas-wojny-swiatowej-ch-033
+    notes:
+      - Koniec zakresu wspólnego wypada w polskim rozdziale 29 na akapicie odpowiadającym końcówce czeskiego rozdziału 29.
+  cs:
+    scope_status: full
+    common_source_span:
+      unit_kind: paragraph
+      start_unit_id: book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-001-p-0001
+      end_unit_id: book-cs-osudy-dobreho-vojaka-svejka-za-svetove-valky-ch-029-p-0314
+    excess_source_spans: []
+    notes:
+      - Cały dostępny czeski snapshot wchodzi do zakresu wspólnego pierwszego deploymentu.

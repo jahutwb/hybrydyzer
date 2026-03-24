@@ -1,0 +1,32 @@
+version: 1
+
+output:
+  primary_format: html
+  secondary_formats:
+    - json
+  single_file_html: true
+  embed_plot_data_inline: true
+  embed_assets_inline: true
+
+charts:
+  required:
+    - gx_vs_hx
+    - error_curve
+    - target_exposure_per_unit
+    - candidate_type_contribution
+    - familiar_target_lemmas_growth
+    - alignment_confidence_histogram_all
+    - alignment_confidence_histogram_selected
+  unit_granularity_basis: marginal_gain
+  candidate_types:
+    - token
+    - span
+    - sentence
+    - paragraph
+
+html_report:
+  title: "Source→target hybridization report"
+  show_global_metrics: true
+  show_unit_tables: true
+  show_candidate_distributions: true
+  show_config_snapshot: true

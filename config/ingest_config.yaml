@@ -1,0 +1,30 @@
+version: 1
+
+input:
+  source_root: raw_texts
+  accepted_primary_formats:
+    - epub
+  accepted_reference_formats:
+    - pdf
+
+epub_parsing:
+  extract_navigation: true
+  preserve_source_filenames: true
+  preserve_raw_html_fragments: false
+
+normalization:
+  normalize_whitespace: true
+  normalize_quotes: false
+  strip_soft_hyphen: true
+  preserve_char_offsets: true
+
+segmentation:
+  require_stable_ids: true
+  default_high_level_unit: chapter
+  paragraph_split_mode: block
+  sentence_split_mode: language_profile
+
+outputs:
+  write_parsed_corpus_snapshot: true
+  include_provenance: true
+  include_ingest_warnings: true

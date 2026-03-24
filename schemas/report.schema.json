@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/report.schema.json",
+  "title": "HybridizationReport",
+  "type": "object",
+  "required": [
+    "global_metrics",
+    "curve_data",
+    "unit_stats",
+    "candidate_stats",
+    "distributions"
+  ],
+  "properties": {
+    "global_metrics": {
+      "type": "object"
+    },
+    "curve_data": {
+      "type": "object",
+      "required": ["x", "G", "H", "error"],
+      "properties": {
+        "x": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "G": {
+          "type": "array",
+          "items": { "type": "number" }
+        },
+        "H": {
+          "type": "array",
+          "items": { "type": "number" }
+        },
+        "error": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0 }
+        },
+        "g_local": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0 }
+        }
+      },
+      "additionalProperties": true
+    },
+    "unit_stats": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "candidate_stats": {
+      "type": "object"
+    },
+    "distributions": {
+      "type": "object"
+    },
+    "config_snapshot": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}
