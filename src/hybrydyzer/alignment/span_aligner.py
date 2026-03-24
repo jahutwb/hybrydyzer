@@ -25,6 +25,8 @@ class SpanAlignerConfig:
     candidate_config: DependencySpanCandidateConfig = DependencySpanCandidateConfig()
     max_candidates: int | None = None
     token_config: TokenAlignerConfig | None = None
+    token_descent_min_alignment_confidence: float = 0.8
+    token_descent_max_candidates: int = 4
 
 
 def attach_span_alignment_to_sentence_candidate(
@@ -137,7 +139,33 @@ def align_sentence_spans(
     ranked = _deduplicate_span_candidates(ranked)
     ranked.sort(key=lambda item: item.alignment_confidence, reverse=True)
     if config.token_config is not None:
-        for candidate in ranked:
+        claimed_source_token_ids: set[str] = set()
+        claimed_target_token_ids: set[str] = set()
+        for index, candidate in enumerate(ranked, start=1):
+            if index > config.token_descent_max_candidates:
+                candidate.recursion_stop_reason = "token_descent_rank_cutoff"
+                continue
+            if candidate.alignment_confidence < config.token_descent_min_alignment_confidence:
+                candidate.recursion_stop_reason = "low_span_alignment_confidence"
+                continue
+            candidate_source_token_ids = _candidate_token_unit_ids(
+                source_analysis.sentences[0],
+                candidate.source_span,
+                base_id=candidate.source_unit_ids[0],
+                base_offset=source_sentence.char_start,
+            )
+            candidate_target_token_ids = _candidate_token_unit_ids(
+                target_analysis.sentences[0],
+                candidate.target_span,
+                base_id=candidate.target_unit_ids[0],
+                base_offset=target_sentence.char_start,
+            )
+            if (
+                claimed_source_token_ids.intersection(candidate_source_token_ids)
+                or claimed_target_token_ids.intersection(candidate_target_token_ids)
+            ):
+                candidate.recursion_stop_reason = "token_overlap_already_claimed"
+                continue
             attach_token_alignment_to_span_candidate(
                 candidate,
                 source_sentence=source_analysis.sentences[0],
@@ -149,6 +177,10 @@ def align_sentence_spans(
                 source_lang=source_lang,
                 target_lang=target_lang,
             )
+            if candidate.child_alignment_artifact is not None:
+                for token_candidate in candidate.child_alignment_artifact.candidates:
+                    claimed_source_token_ids.update(token_candidate.source_unit_ids)
+                    claimed_target_token_ids.update(token_candidate.target_unit_ids)
     return AlignmentArtifact(
         artifact_id=f"{source_sentence.id}__{target_sentence.id}__span_alignment",
         source_lang=source_lang,
@@ -199,3 +231,15 @@ def _unique_lemmas(lemmas) -> list[str]:
         seen.add(normalized)
         ordered.append(lemma)
     return ordered
+
+
+def _candidate_token_unit_ids(sentence, span: CharacterSpan, *, base_id: str, base_offset: int) -> set[str]:
+    token_ids: set[str] = set()
+    for token in sentence.tokens:
+        if token.pos == "PUNCT" or token.char_start is None or token.char_end is None:
+            continue
+        absolute_start = base_offset + token.char_start
+        absolute_end = base_offset + token.char_end
+        if absolute_start >= span.char_start and absolute_end <= span.char_end:
+            token_ids.add(f"{base_id}#tok-{token.token_index:04d}")
+    return token_ids

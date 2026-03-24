@@ -8,6 +8,9 @@ from hybrydyzer.alignment.sentence_aligner import (
     align_paragraph_sentences,
 )
 from hybrydyzer.alignment.span_descent import SpanDescentConfig
+from hybrydyzer.alignment.token_aligner import TokenAlignerConfig
+from hybrydyzer.dictionary.matcher import DictionaryMatcher
+from hybrydyzer.models.dictionary import BilingualLemmaDictionary, LemmaTranslationEntry
 from hybrydyzer.models.ingest import Paragraph, Sentence
 from hybrydyzer.text_analysis import AnalyzedSentence, AnalyzedToken, TextAnalysis
 
@@ -307,3 +310,110 @@ def test_align_paragraph_sentences_marks_stop_reason_when_sentence_match_should_
     sentence_candidate = artifact.candidates[0]
     assert sentence_candidate.child_alignment_artifact is None
     assert sentence_candidate.recursion_stop_reason == "low_alignment_confidence"
+
+
+def test_align_paragraph_sentences_descends_to_token_only_for_best_non_overlapping_spans() -> None:
+    source = _paragraph("source-p-7", "Stary wojak pije piwo.", ["Stary wojak pije piwo."])
+    target = _paragraph("target-p-7", "Starý voják pije pivo.", ["Starý voják pije pivo."])
+    backend = FakeEmbeddingBackend(
+        {
+            ("Stary wojak pije piwo.", "Starý voják pije pivo."): 0.95,
+            ("Stary wojak", "Starý voják"): 0.93,
+            ("wojak pije", "voják pije"): 0.90,
+            ("pije piwo", "pije pivo"): 0.94,
+            ("piwo", "pivo"): 0.92,
+            ("Stary", "Starý"): 0.91,
+            ("wojak", "voják"): 0.83,
+            ("pije", "pije"): 1.0,
+            ("piwo", "pivo"): 0.92,
+        }
+    )
+    analysis_backend = FakeAnalysisBackend(
+        {
+            ("pl", "Stary wojak pije piwo."): TextAnalysis(
+                lang="pl",
+                text="Stary wojak pije piwo.",
+                sentences=(
+                    AnalyzedSentence(
+                        index=1,
+                        text="Stary wojak pije piwo.",
+                        char_start=0,
+                        char_end=len("Stary wojak pije piwo."),
+                        tokens=(
+                            AnalyzedToken(1, 1, "Stary", "stary", "ADJ", 0, 5, 2, "amod"),
+                            AnalyzedToken(1, 2, "wojak", "wojak", "NOUN", 6, 11, 3, "nsubj"),
+                            AnalyzedToken(1, 3, "pije", "pić", "VERB", 12, 16, None, "root"),
+                            AnalyzedToken(1, 4, "piwo", "piwo", "NOUN", 17, 21, 3, "obj"),
+                            AnalyzedToken(1, 5, ".", ".", "PUNCT", 21, 22, 3, "punct"),
+                        ),
+                    ),
+                ),
+                tokens=(),
+            ),
+            ("cs", "Starý voják pije pivo."): TextAnalysis(
+                lang="cs",
+                text="Starý voják pije pivo.",
+                sentences=(
+                    AnalyzedSentence(
+                        index=1,
+                        text="Starý voják pije pivo.",
+                        char_start=0,
+                        char_end=len("Starý voják pije pivo."),
+                        tokens=(
+                            AnalyzedToken(1, 1, "Starý", "starý", "ADJ", 0, 5, 2, "amod"),
+                            AnalyzedToken(1, 2, "voják", "voják", "NOUN", 6, 11, 3, "nsubj"),
+                            AnalyzedToken(1, 3, "pije", "pít", "VERB", 12, 16, None, "root"),
+                            AnalyzedToken(1, 4, "pivo", "pivo", "NOUN", 17, 21, 3, "obj"),
+                            AnalyzedToken(1, 5, ".", ".", "PUNCT", 21, 22, 3, "punct"),
+                        ),
+                    ),
+                ),
+                tokens=(),
+            ),
+        }
+    )
+    dictionary = BilingualLemmaDictionary(
+        dictionary_id="pl-cs-test",
+        source_lang="pl",
+        target_lang="cs",
+        entries={
+            "stary": LemmaTranslationEntry(source_lemma="stary", target_lemmas=["starý"]),
+            "wojak": LemmaTranslationEntry(source_lemma="wojak", target_lemmas=["voják"]),
+            "pić": LemmaTranslationEntry(source_lemma="pić", target_lemmas=["pít"]),
+            "piwo": LemmaTranslationEntry(source_lemma="piwo", target_lemmas=["pivo"]),
+        },
+    )
+
+    artifact = align_paragraph_sentences(
+        source,
+        target,
+        backend,
+        SentenceAlignerConfig(
+            paragraph_config=ParagraphAlignerConfig(),
+            span_config=SpanAlignerConfig(
+                analysis_backend=analysis_backend,
+                descent_config=SpanDescentConfig(
+                    min_alignment_confidence=0.7,
+                    min_embedding_similarity=0.7,
+                    min_lexical_coverage_bidirectional=0.0,
+                ),
+                token_config=TokenAlignerConfig(forward_matcher=DictionaryMatcher(dictionary)),
+                token_descent_min_alignment_confidence=0.75,
+                token_descent_max_candidates=4,
+            ),
+        ),
+        source_lang="pl",
+        target_lang="cs",
+    )
+
+    sentence_candidate = artifact.candidates[0]
+    span_candidates = sentence_candidate.child_alignment_artifact.candidates
+    with_tokens = [candidate for candidate in span_candidates if candidate.child_alignment_artifact is not None]
+    assert with_tokens
+    token_ids = [
+        token_candidate.source_unit_ids[0]
+        for candidate in with_tokens
+        for token_candidate in candidate.child_alignment_artifact.candidates
+    ]
+    assert len(token_ids) == len(set(token_ids))
+    assert any(candidate.recursion_stop_reason == "token_overlap_already_claimed" for candidate in span_candidates)

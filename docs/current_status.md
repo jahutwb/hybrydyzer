@@ -103,6 +103,8 @@ To jest ważne dla downstream, żeby:
 - Korzysta ze słownika lemma↔lemma, podobieństwa formy i embeddingów.
 - Poprawne słownikowe match-e nie są już sztucznie spłaszczane do `1.0`.
 - Score tokenowy ma teraz zachowywać informację o jakości dopasowania.
+- `span -> token` nie schodzi już dla całego repertuaru spanów.
+- Zejście jest greedy: najpierw najlepsze spany, a już zaaliginowane tokeny są blokowane dla słabszych, nakładających się spanów.
 
 Przykładowa oczekiwana kolejność dla:
 
