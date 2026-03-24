@@ -49,6 +49,19 @@ Hierarchia jest już wykonawczo podłączona:
 - `span`
 - `token`
 
+Artifact alignmentu przenosi teraz jawnie dane obu stron:
+
+- `source_surface_text`
+- `target_surface_text`
+- `source_lemmas`
+- `target_lemmas`
+
+To jest ważne dla downstream, żeby:
+
+- hybrydyzator nie rekonstruował strony source z samych offsetów,
+- notes/glossary mogły pracować bez dodatkowego odczytu snapshotów,
+- debug alignmentu był czytelny bez lokalnego odtwarzania tekstu.
+
 #### Paragraph alignment
 
 - Jest monotoniczny.

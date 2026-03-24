@@ -80,6 +80,9 @@ def align_paragraph_sentences(
         target_group = target_sentences[prev_j : cursor[1]]
         candidate_index += 1
         score_components = move_scores[cursor]
+        source_text = " ".join(sentence.text for sentence in source_group)
+        target_text = " ".join(sentence.text for sentence in target_group)
+        lexical_scorer = config.paragraph_config.lexical_scorer
         sentence_candidate = AlignmentCandidate(
             candidate_id=f"{source_paragraph.id}__{target_paragraph.id}__s-{candidate_index:04d}",
             candidate_type="sentence",
@@ -95,8 +98,10 @@ def align_paragraph_sentences(
             ),
             alignment_confidence=score_components["total_score"],
             score_components=score_components,
-            target_surface_text=" ".join(sentence.text for sentence in target_group),
-            target_lemmas=[],
+            source_surface_text=source_text,
+            target_surface_text=target_text,
+            source_lemmas=_lemmatize_text(lexical_scorer, source_text, side="source"),
+            target_lemmas=_lemmatize_text(lexical_scorer, target_text, side="target"),
         )
         if config.span_config is not None:
             attach_span_alignment_to_sentence_candidate(
@@ -166,3 +171,21 @@ def _prepare_sentence_texts(
                 if end <= len(sentences):
                     texts.append(" ".join(sentence.text for sentence in sentences[start:end]))
     prepare_texts(texts)
+
+
+def _lemmatize_text(lexical_scorer, text: str, *, side: str) -> list[str]:
+    if lexical_scorer is None:
+        return []
+    lang = lexical_scorer.source_lang if side == "source" else lexical_scorer.target_lang
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for token in lexical_scorer.lemmatizer.lemmatise(lang, text):
+        lemma = token.lemma.strip()
+        if not lemma:
+            continue
+        normalized = lemma.casefold()
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        ordered.append(lemma)
+    return ordered

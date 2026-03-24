@@ -61,7 +61,9 @@ def test_attach_token_alignment_to_span_candidate_aligns_corresponding_words_ins
         target_span=CharacterSpan(char_start=0, char_end=26),
         alignment_confidence=0.8,
         score_components={"total_score": 0.8},
+        source_surface_text="Stary wojak pije piwo dzisiaj",
         target_surface_text="Starý voják pije pivo dnes",
+        source_lemmas=[],
         target_lemmas=[],
     )
     backend = FakeEmbeddingBackend(
@@ -141,7 +143,9 @@ def test_attach_token_alignment_to_span_candidate_marks_stop_reason_when_no_toke
         target_span=CharacterSpan(char_start=0, char_end=16),
         alignment_confidence=0.72,
         score_components={"total_score": 0.72},
+        source_surface_text="Ale nam kaszy nawarzyli",
         target_surface_text="To nám zavařili",
+        source_lemmas=[],
         target_lemmas=[],
     )
     backend = FakeEmbeddingBackend({("nam", "nám"): 0.0, ("kaszy", "zavařili"): 0.0})
@@ -188,7 +192,9 @@ def test_attach_token_alignment_to_span_candidate_uses_dictionary_match_for_toda
         target_span=CharacterSpan(char_start=0, char_end=4),
         alignment_confidence=0.8,
         score_components={"total_score": 0.8},
+        source_surface_text="dzisiaj",
         target_surface_text="dnes",
+        source_lemmas=[],
         target_lemmas=[],
     )
     dictionary = BilingualLemmaDictionary(

@@ -72,7 +72,9 @@ def attach_token_alignment_to_span_candidate(
                     ),
                     alignment_confidence=score_components["total_score"],
                     score_components=score_components,
+                    source_surface_text=source_token.surface,
                     target_surface_text=target_token.surface,
+                    source_lemmas=[source_token.lemma],
                     target_lemmas=[target_token.lemma],
                 )
             )

@@ -79,6 +79,8 @@ def align_chapter_paragraphs(
         target_group = target_paragraphs[prev_j : cursor[1]]
         candidate_index += 1
         score_components = move_scores[cursor]
+        source_text = "\n\n".join(paragraph.text for paragraph in source_group)
+        target_text = "\n\n".join(paragraph.text for paragraph in target_group)
         candidates.append(
             AlignmentCandidate(
                 candidate_id=f"{source_chapter.id}__{target_chapter.id}__c-{candidate_index:04d}",
@@ -89,8 +91,10 @@ def align_chapter_paragraphs(
                 target_span=_character_span(target_group),
                 alignment_confidence=score_components["total_score"],
                 score_components=score_components,
-                target_surface_text="\n\n".join(paragraph.text for paragraph in target_group),
-                target_lemmas=[],
+                source_surface_text=source_text,
+                target_surface_text=target_text,
+                source_lemmas=_lemmatize_text(config.lexical_scorer, source_text, side="source"),
+                target_lemmas=_lemmatize_text(config.lexical_scorer, target_text, side="target"),
             )
         )
         cursor = (prev_i, prev_j)
@@ -255,3 +259,32 @@ def _anchor_overlap(source_text: str, target_text: str) -> float:
     if not union:
         return 0.0
     return len(source_anchors & target_anchors) / len(union)
+
+
+def _lemmatize_text(
+    lexical_scorer: LexicalCoverageScorer | None,
+    text: str,
+    *,
+    side: str,
+) -> list[str]:
+    if lexical_scorer is None:
+        return []
+    lang = lexical_scorer.source_lang if side == "source" else lexical_scorer.target_lang
+    return _unique_lemmas(
+        token.lemma for token in lexical_scorer.lemmatizer.lemmatise(lang, text)
+    )
+
+
+def _unique_lemmas(lemmas) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw_lemma in lemmas:
+        lemma = str(raw_lemma).strip()
+        if not lemma:
+            continue
+        normalized = lemma.casefold()
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        ordered.append(lemma)
+    return ordered

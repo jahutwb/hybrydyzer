@@ -113,8 +113,24 @@ def align_sentence_spans(
                     ),
                     alignment_confidence=score_components["total_score"],
                     score_components=score_components,
+                    source_surface_text=source_candidate.text,
                     target_surface_text=target_candidate.text,
-                    target_lemmas=[],
+                    source_lemmas=_unique_lemmas(
+                        token.lemma
+                        for token in _tokens_in_candidate_span(
+                            source_analysis.sentences[0],
+                            source_candidate.char_start,
+                            source_candidate.char_end,
+                        )
+                    ),
+                    target_lemmas=_unique_lemmas(
+                        token.lemma
+                        for token in _tokens_in_candidate_span(
+                            target_analysis.sentences[0],
+                            target_candidate.char_start,
+                            target_candidate.char_end,
+                        )
+                    ),
                 )
             )
 
@@ -156,3 +172,30 @@ def _deduplicate_span_candidates(candidates: list[AlignmentCandidate]) -> list[A
         if current is None or candidate.alignment_confidence > current.alignment_confidence:
             best_by_signature[signature] = candidate
     return list(best_by_signature.values())
+
+
+def _tokens_in_candidate_span(sentence, char_start: int, char_end: int):
+    return [
+        token
+        for token in sentence.tokens
+        if token.char_start is not None
+        and token.char_end is not None
+        and token.char_start >= char_start
+        and token.char_end <= char_end
+        and token.pos != "PUNCT"
+    ]
+
+
+def _unique_lemmas(lemmas) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw_lemma in lemmas:
+        lemma = str(raw_lemma).strip()
+        if not lemma:
+            continue
+        normalized = lemma.casefold()
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        ordered.append(lemma)
+    return ordered
