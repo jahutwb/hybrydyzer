@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from hybrydyzer.alignment.embeddings import EmbeddingBackend
 from hybrydyzer.alignment.paragraph_aligner import ParagraphAlignerConfig
 from hybrydyzer.alignment.sentence_aligner import SentenceAlignerConfig, SpanAlignerConfig
 from hybrydyzer.alignment.span_descent import SpanDescentConfig
-from hybrydyzer.pipeline.paragraph_alignment_pipeline import run_paragraph_alignment_pipeline
-from hybrydyzer.paths import REPO_ROOT
+from hybrydyzer.models.alignment import AlignmentArtifact
 from hybrydyzer.models.ingest import Chapter, IngestMetadata, ParallelTextScope, Paragraph, ParsedCorpusSnapshot, Sentence
+from hybrydyzer.paths import REPO_ROOT
+from hybrydyzer.pipeline.paragraph_alignment_pipeline import (
+    estimate_remaining_seconds,
+    load_chapter_alignment_checkpoint,
+    run_paragraph_alignment_pipeline,
+    save_chapter_alignment_checkpoint,
+)
 from hybrydyzer.text_analysis import AnalyzedSentence, AnalyzedToken, TextAnalysis
 
 
@@ -347,3 +356,35 @@ def test_run_paragraph_alignment_pipeline_attaches_span_alignment_below_sentence
         "voják pije",
         "pije pivo",
     }
+
+
+def test_estimate_remaining_seconds_uses_completed_chapter_average() -> None:
+    assert estimate_remaining_seconds([10.0, 20.0], remaining_chapters=3) == 45.0
+    assert estimate_remaining_seconds([], remaining_chapters=3) is None
+    assert estimate_remaining_seconds([5.0], remaining_chapters=0) == 0.0
+
+
+def test_save_and_load_chapter_alignment_checkpoint_roundtrip(tmp_path: Path) -> None:
+    artifact = AlignmentArtifact(
+        artifact_id="chapter-001",
+        source_lang="pl",
+        target_lang="cs",
+        alignment_level="paragraph",
+        source_parent_unit_id="source-ch-001",
+        target_parent_unit_id="target-ch-001",
+        candidates=[],
+    )
+
+    checkpoint_path = save_chapter_alignment_checkpoint(
+        output_dir=tmp_path,
+        chapter_index=1,
+        chapter_alignment=artifact,
+    )
+
+    assert checkpoint_path.name == "chapter_001.json"
+    payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    assert payload["artifact_id"] == "chapter-001"
+
+    loaded = load_chapter_alignment_checkpoint(checkpoint_path)
+    assert loaded.artifact_id == artifact.artifact_id
+    assert loaded.source_parent_unit_id == artifact.source_parent_unit_id

@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import json
+import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Callable
 
 from hybrydyzer.alignment.embeddings import EmbeddingBackend
 from hybrydyzer.alignment.paragraph_aligner import ParagraphAlignerConfig, align_chapter_paragraphs
 from hybrydyzer.alignment.sentence_aligner import SentenceAlignerConfig, align_paragraph_sentences
 from hybrydyzer.language_pairs.runtime import build_lexical_coverage_scorer
-from hybrydyzer.models.alignment import AlignmentRunArtifact
+from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentRunArtifact
 from hybrydyzer.models.ingest import Paragraph, ParsedCorpusSnapshot, Sentence
 from hybrydyzer.profiles.loader import load_language_pair_profile
+
+
+ProgressCallback = Callable[[int, int, float, float | None], None]
 
 
 def run_paragraph_alignment_pipeline(
@@ -23,6 +29,9 @@ def run_paragraph_alignment_pipeline(
     language_pair_profile_id: str | None = None,
     dictionary_override_path: Path | None = None,
     use_gpu: bool = True,
+    progress_callback: ProgressCallback | None = None,
+    checkpoint_dir: Path | None = None,
+    resume: bool = False,
 ) -> AlignmentRunArtifact:
     """Align all chapter pairs 1:1 across two already-trimmed parallel snapshots."""
 
@@ -46,9 +55,16 @@ def run_paragraph_alignment_pipeline(
             semantic_similarity_adapter=embedding_backend.similarity,
         )
         resolved_config = replace(resolved_config, lexical_scorer=lexical_scorer)
-    chapter_alignments = []
-    for source_chapter, target_chapter in zip(
-        source_snapshot.chapters, target_snapshot.chapters, strict=True
+    chapter_pairs = list(zip(source_snapshot.chapters, target_snapshot.chapters, strict=True))
+    total_chapters = len(chapter_pairs)
+    chapter_alignments: list[AlignmentArtifact] = []
+    chapter_durations: list[float] = []
+    if checkpoint_dir is not None:
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+    for completed_chapters, (source_chapter, target_chapter) in enumerate(
+        chapter_pairs,
+        start=1,
     ):
         if source_chapter.index != target_chapter.index:
             msg = (
@@ -56,25 +72,49 @@ def run_paragraph_alignment_pipeline(
                 f"{source_chapter.index} != {target_chapter.index}"
             )
             raise ValueError(msg)
-        chapter_alignment = align_chapter_paragraphs(
-            source_chapter=source_chapter,
-            target_chapter=target_chapter,
-            embedding_backend=embedding_backend,
-            config=resolved_config,
-            source_lang=source_snapshot.source_lang,
-            target_lang=target_snapshot.source_lang,
+        chapter_start = time.perf_counter()
+        checkpoint_path = (
+            checkpoint_dir / f"chapter_{source_chapter.index:03d}.json"
+            if checkpoint_dir is not None
+            else None
         )
-        if sentence_config is not None:
-            _attach_sentence_alignments(
-                chapter_alignment,
-                source_chapter.paragraphs,
-                target_chapter.paragraphs,
+        if resume and checkpoint_path is not None and checkpoint_path.exists():
+            chapter_alignment = load_chapter_alignment_checkpoint(checkpoint_path)
+            elapsed_seconds = 0.0
+        else:
+            chapter_alignment = align_chapter_paragraphs(
+                source_chapter=source_chapter,
+                target_chapter=target_chapter,
                 embedding_backend=embedding_backend,
-                sentence_config=sentence_config,
+                config=resolved_config,
                 source_lang=source_snapshot.source_lang,
                 target_lang=target_snapshot.source_lang,
             )
+            if sentence_config is not None:
+                _attach_sentence_alignments(
+                    chapter_alignment,
+                    source_chapter.paragraphs,
+                    target_chapter.paragraphs,
+                    embedding_backend=embedding_backend,
+                    sentence_config=sentence_config,
+                    source_lang=source_snapshot.source_lang,
+                    target_lang=target_snapshot.source_lang,
+                )
+            if checkpoint_dir is not None:
+                save_chapter_alignment_checkpoint(
+                    output_dir=checkpoint_dir,
+                    chapter_index=source_chapter.index,
+                    chapter_alignment=chapter_alignment,
+                )
+            elapsed_seconds = time.perf_counter() - chapter_start
+            chapter_durations.append(elapsed_seconds)
         chapter_alignments.append(chapter_alignment)
+        if progress_callback is not None:
+            eta_seconds = estimate_remaining_seconds(
+                chapter_durations,
+                remaining_chapters=total_chapters - completed_chapters,
+            )
+            progress_callback(completed_chapters, total_chapters, elapsed_seconds, eta_seconds)
 
     return AlignmentRunArtifact(
         artifact_id=f"{source_snapshot.snapshot_id}__{target_snapshot.snapshot_id}__paragraph_alignment",
@@ -85,6 +125,39 @@ def run_paragraph_alignment_pipeline(
         target_snapshot_id=target_snapshot.snapshot_id,
         chapter_alignments=chapter_alignments,
     )
+
+
+def save_chapter_alignment_checkpoint(
+    *,
+    output_dir: Path,
+    chapter_index: int,
+    chapter_alignment: AlignmentArtifact,
+) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_path = output_dir / f"chapter_{chapter_index:03d}.json"
+    checkpoint_path.write_text(
+        json.dumps(chapter_alignment.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return checkpoint_path
+
+
+def load_chapter_alignment_checkpoint(checkpoint_path: Path) -> AlignmentArtifact:
+    payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    return AlignmentArtifact.model_validate(payload)
+
+
+def estimate_remaining_seconds(
+    completed_chapter_durations: list[float],
+    *,
+    remaining_chapters: int,
+) -> float | None:
+    if remaining_chapters <= 0:
+        return 0.0
+    if not completed_chapter_durations:
+        return None
+    average_duration = sum(completed_chapter_durations) / len(completed_chapter_durations)
+    return average_duration * remaining_chapters
 
 
 def _attach_sentence_alignments(

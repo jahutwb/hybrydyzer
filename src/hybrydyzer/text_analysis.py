@@ -111,6 +111,7 @@ class StanzaAnalysisBackend:
             lang=lang,
             processors="tokenize,pos,lemma,depparse",
             use_gpu=self._use_gpu,
+            device="cuda" if self._use_gpu else "cpu",
             tokenize_pretokenized=False,
             verbose=False,
         )
