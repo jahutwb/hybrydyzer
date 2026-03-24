@@ -67,3 +67,56 @@ def test_build_dependency_subtree_span_candidates_skips_root_almost_sentence() -
     )
 
     assert "Stary wojak pije piwo dzisiaj" not in [candidate.text for candidate in candidates]
+
+
+def test_build_dependency_subtree_span_candidates_adds_polish_negation_verb_bigram() -> None:
+    sentence = AnalyzedSentence(
+        index=1,
+        text="On nie podpalił świątyni.",
+        char_start=0,
+        char_end=len("On nie podpalił świątyni."),
+        tokens=(
+            AnalyzedToken(1, 1, "On", "on", "PRON", 0, 2, 3, "nsubj"),
+            AnalyzedToken(1, 2, "nie", "nie", "PART", 3, 6, 3, "advmod", polarity="neg"),
+            AnalyzedToken(1, 3, "podpalił", "podpalić", "VERB", 7, 15, None, "root"),
+            AnalyzedToken(1, 4, "świątyni", "świątynia", "NOUN", 16, 24, 3, "obj"),
+            AnalyzedToken(1, 5, ".", ".", "PUNCT", 24, 25, 3, "punct"),
+        ),
+    )
+
+    candidates = build_dependency_subtree_span_candidates(sentence)
+
+    candidate_texts = [candidate.text for candidate in candidates]
+    assert "nie podpalił" in candidate_texts
+
+
+def test_build_dependency_subtree_span_candidates_adds_negated_root_single_token() -> None:
+    sentence = AnalyzedSentence(
+        index=1,
+        text="On nezapálil chrám.",
+        char_start=0,
+        char_end=len("On nezapálil chrám."),
+        tokens=(
+            AnalyzedToken(1, 1, "On", "on", "PRON", 0, 2, 2, "nsubj"),
+            AnalyzedToken(
+                1,
+                2,
+                "nezapálil",
+                "zapálit",
+                "VERB",
+                3,
+                13,
+                None,
+                "root",
+                morph_features={"Polarity": "Neg"},
+                polarity="neg",
+            ),
+            AnalyzedToken(1, 3, "chrám", "chrám", "NOUN", 14, 19, 2, "obj"),
+            AnalyzedToken(1, 4, ".", ".", "PUNCT", 19, 20, 2, "punct"),
+        ),
+    )
+
+    candidates = build_dependency_subtree_span_candidates(sentence)
+
+    candidate_texts = [candidate.text.strip() for candidate in candidates]
+    assert "nezapálil" in candidate_texts

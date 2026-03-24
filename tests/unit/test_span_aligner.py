@@ -142,5 +142,6 @@ def test_score_span_pair_rewards_negated_source_span_over_bare_positive_verb() -
     )
 
     assert with_neg["negation_polarity_match"] == 1.0
+    assert with_neg["negation_polarity_conflict"] == 0.0
     assert without_neg["negation_polarity_conflict"] == 1.0
     assert with_neg["total_score"] > without_neg["total_score"]

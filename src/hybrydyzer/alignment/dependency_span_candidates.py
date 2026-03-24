@@ -131,6 +131,40 @@ def build_dependency_subtree_span_candidates(
                 coverage_ratio=coverage_ratio,
             )
 
+    for negation_candidate in _build_polish_negation_verb_candidates(
+        sentence,
+        non_punct_tokens,
+        sentence_token_indices=sentence_token_indices,
+        config=resolved_config,
+    ):
+        _append_candidate(
+            candidates,
+            seen_signatures,
+            root_token_index=negation_candidate.root_token_index,
+            token_indices=negation_candidate.token_indices,
+            text=negation_candidate.text,
+            char_start=negation_candidate.char_start,
+            char_end=negation_candidate.char_end,
+                coverage_ratio=negation_candidate.coverage_ratio,
+        )
+
+    for negated_root_candidate in _build_negated_root_single_token_candidates(
+        sentence,
+        non_punct_tokens,
+        sentence_token_indices=sentence_token_indices,
+        config=resolved_config,
+    ):
+        _append_candidate(
+            candidates,
+            seen_signatures,
+            root_token_index=negated_root_candidate.root_token_index,
+            token_indices=negated_root_candidate.token_indices,
+            text=negated_root_candidate.text,
+            char_start=negated_root_candidate.char_start,
+            char_end=negated_root_candidate.char_end,
+            coverage_ratio=negated_root_candidate.coverage_ratio,
+        )
+
     candidates.sort(key=lambda candidate: (candidate.char_start, candidate.char_end, len(candidate.token_indices)))
     return candidates
 
@@ -223,3 +257,73 @@ def _collect_subtree(token_index: int, children_by_head: dict[int, list[int]]) -
 def _is_contiguous(tokens: list[AnalyzedToken]) -> bool:
     token_indices = sorted(token.token_index for token in tokens)
     return token_indices == list(range(token_indices[0], token_indices[-1] + 1))
+
+
+def _build_polish_negation_verb_candidates(
+    sentence: AnalyzedSentence,
+    tokens: list[AnalyzedToken],
+    *,
+    sentence_token_indices: set[int],
+    config: DependencySpanCandidateConfig,
+) -> list[DependencySpanCandidate]:
+    candidates: list[DependencySpanCandidate] = []
+    if not tokens:
+        return candidates
+
+    for index in range(len(tokens) - 1):
+        left = tokens[index]
+        right = tokens[index + 1]
+        if left.surface.casefold() != "nie":
+            continue
+        if right.pos not in {"VERB", "AUX"}:
+            continue
+        span_tokens = [left, right]
+        if not _is_contiguous(span_tokens):
+            continue
+        coverage_ratio = len(span_tokens) / len(sentence_token_indices) if sentence_token_indices else 0.0
+        if coverage_ratio > config.max_sentence_coverage_without_full_sentence:
+            continue
+        char_start, char_end, text = _span_surface(sentence, span_tokens)
+        candidates.append(
+            DependencySpanCandidate(
+                root_token_index=right.token_index,
+                token_indices=(left.token_index, right.token_index),
+                text=text,
+                char_start=char_start,
+                char_end=char_end,
+                coverage_ratio=coverage_ratio,
+            )
+        )
+    return candidates
+
+
+def _build_negated_root_single_token_candidates(
+    sentence: AnalyzedSentence,
+    tokens: list[AnalyzedToken],
+    *,
+    sentence_token_indices: set[int],
+    config: DependencySpanCandidateConfig,
+) -> list[DependencySpanCandidate]:
+    candidates: list[DependencySpanCandidate] = []
+    for token in tokens:
+        if token.dependency_label != "root":
+            continue
+        if token.pos not in {"VERB", "AUX"}:
+            continue
+        if token.polarity != "neg":
+            continue
+        coverage_ratio = 1 / len(sentence_token_indices) if sentence_token_indices else 0.0
+        if coverage_ratio > config.max_sentence_coverage_without_full_sentence:
+            continue
+        char_start, char_end, text = _span_surface(sentence, [token])
+        candidates.append(
+            DependencySpanCandidate(
+                root_token_index=token.token_index,
+                token_indices=(token.token_index,),
+                text=text,
+                char_start=char_start,
+                char_end=char_end,
+                coverage_ratio=coverage_ratio,
+            )
+        )
+    return candidates
