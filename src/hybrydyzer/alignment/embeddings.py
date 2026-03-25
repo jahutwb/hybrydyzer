@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import sqrt
+from typing import Any
 from typing import Protocol
 
 
@@ -45,21 +46,26 @@ class SentenceTransformerEmbeddingBackend:
     def similarity(self, source_text: str, target_text: str) -> float:
         source_embedding = self._encode_cached(self.query_prefix + source_text)
         target_embedding = self._encode_cached(self.document_prefix + target_text)
-        return sum(a * b for a, b in zip(source_embedding, target_embedding, strict=True))
+        return float(source_embedding @ target_embedding)
 
     def prepare_texts(self, texts: list[str]) -> None:
-        uncached = [text for text in dict.fromkeys(texts) if text not in self._embedding_cache]
+        prefixed_texts: list[str] = []
+        for text in dict.fromkeys(texts):
+            prefixed_texts.append(self.query_prefix + text)
+            prefixed_texts.append(self.document_prefix + text)
+
+        uncached = [text for text in dict.fromkeys(prefixed_texts) if text not in self._embedding_cache]
         if not uncached:
             return
         embeddings = self._model.encode(uncached, normalize_embeddings=True)
         for text, embedding in zip(uncached, embeddings, strict=True):
-            self._embedding_cache[text] = embedding.tolist()
+            self._embedding_cache[text] = embedding
 
-    def _encode_cached(self, text: str) -> list[float]:
+    def _encode_cached(self, text: str) -> Any:
         cached = self._embedding_cache.get(text)
         if cached is not None:
             return cached
-        embedding = self._model.encode(text, normalize_embeddings=True).tolist()
+        embedding = self._model.encode(text, normalize_embeddings=True)
         self._embedding_cache[text] = embedding
         return embedding
 
