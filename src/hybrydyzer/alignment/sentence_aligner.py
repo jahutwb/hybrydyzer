@@ -17,7 +17,8 @@ from hybrydyzer.models.ingest import Paragraph, Sentence
 class SentenceAlignerConfig:
     paragraph_config: ParagraphAlignerConfig
     grouping_penalty: float = 0.06
-    supported_moves: tuple[tuple[int, int], ...] = ((1, 1), (1, 2), (2, 1), (2, 2), (1, 3), (3, 1))
+    supported_moves: tuple[tuple[int, int], ...] | None = None
+    max_dynamic_group_size: int = 3
     span_config: SpanAlignerConfig | None = None
 
 
@@ -37,7 +38,8 @@ def align_paragraph_sentences(
     target_sentences = target_paragraph.sentences
     source_count = len(source_sentences)
     target_count = len(target_sentences)
-    _prepare_sentence_texts(source_sentences, target_sentences, embedding_backend, config.supported_moves)
+    supported_moves = _resolve_supported_moves(config, source_count=source_count, target_count=target_count)
+    _prepare_sentence_texts(source_sentences, target_sentences, embedding_backend, supported_moves)
 
     with profiler.stage("sentence_alignment_seconds") if profiler is not None else _nullcontext():
         dp: list[list[float]] = [[inf] * (target_count + 1) for _ in range(source_count + 1)]
@@ -49,7 +51,7 @@ def align_paragraph_sentences(
             for j in range(target_count + 1):
                 if dp[i][j] == inf:
                     continue
-                for source_step, target_step in config.supported_moves:
+                for source_step, target_step in supported_moves:
                     next_i = i + source_step
                     next_j = j + target_step
                     if next_i > source_count or next_j > target_count:
@@ -319,3 +321,28 @@ def _lemmatize_text(lexical_scorer, text: str, *, side: str) -> list[str]:
         seen.add(normalized)
         ordered.append(lemma)
     return ordered
+
+
+def _resolve_supported_moves(
+    config: SentenceAlignerConfig,
+    *,
+    source_count: int,
+    target_count: int,
+) -> tuple[tuple[int, int], ...]:
+    if config.supported_moves is not None:
+        return config.supported_moves
+    if source_count <= 0 or target_count <= 0:
+        return ((1, 1),)
+
+    smaller = min(source_count, target_count)
+    larger = max(source_count, target_count)
+    ratio = larger / smaller
+    dynamic_group_size = min(config.max_dynamic_group_size, max(1, int(ratio) if ratio.is_integer() else int(ratio) + 1))
+
+    moves: list[tuple[int, int]] = [(1, 1)]
+    for step in range(2, dynamic_group_size + 1):
+        moves.append((step, 1))
+        moves.append((1, step))
+    if source_count >= 2 and target_count >= 2:
+        moves.append((2, 2))
+    return tuple(dict.fromkeys(moves))
