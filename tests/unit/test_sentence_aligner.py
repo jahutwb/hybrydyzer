@@ -565,3 +565,75 @@ def test_align_paragraph_sentences_keeps_aligned_prefix_and_falls_back_on_residu
     ]
     assert tail_candidate.score_components["fallback_residual_block_alignment"] == 1.0
     assert tail_candidate.diagnostic_metadata["sentence_alignment_mode"] == "residual_tail_fallback"
+
+
+def test_align_paragraph_sentences_supports_one_to_three_grouping() -> None:
+    source = _paragraph("source-p-13", "Jedno dlugie zdanie.", ["Jedno dlugie zdanie."])
+    target = _paragraph(
+        "target-p-13",
+        "Prvni cast. Druha cast. Treti cast.",
+        ["Prvni cast.", "Druha cast.", "Treti cast."],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("Jedno dlugie zdanie.", "Prvni cast. Druha cast. Treti cast."): 0.93,
+            ("Jedno dlugie zdanie.", "Prvni cast."): 0.20,
+            ("Jedno dlugie zdanie.", "Druha cast."): 0.20,
+            ("Jedno dlugie zdanie.", "Treti cast."): 0.20,
+        }
+    )
+
+    artifact = align_paragraph_sentences(
+        source,
+        target,
+        backend,
+        SentenceAlignerConfig(paragraph_config=ParagraphAlignerConfig()),
+        source_lang="pl",
+        target_lang="cs",
+    )
+
+    assert len(artifact.candidates) == 1
+    candidate = artifact.candidates[0]
+    assert candidate.source_unit_ids == ["source-p-13-s-0001"]
+    assert candidate.target_unit_ids == [
+        "target-p-13-s-0001",
+        "target-p-13-s-0002",
+        "target-p-13-s-0003",
+    ]
+    assert "fallback_residual_block_alignment" not in candidate.score_components
+
+
+def test_align_paragraph_sentences_supports_three_to_one_grouping() -> None:
+    source = _paragraph(
+        "source-p-14",
+        "Pierwsza czesc. Druga czesc. Trzecia czesc.",
+        ["Pierwsza czesc.", "Druga czesc.", "Trzecia czesc."],
+    )
+    target = _paragraph("target-p-14", "Jedna dlouha veta.", ["Jedna dlouha veta."])
+    backend = FakeEmbeddingBackend(
+        {
+            ("Pierwsza czesc. Druga czesc. Trzecia czesc.", "Jedna dlouha veta."): 0.92,
+            ("Pierwsza czesc.", "Jedna dlouha veta."): 0.20,
+            ("Druga czesc.", "Jedna dlouha veta."): 0.20,
+            ("Trzecia czesc.", "Jedna dlouha veta."): 0.20,
+        }
+    )
+
+    artifact = align_paragraph_sentences(
+        source,
+        target,
+        backend,
+        SentenceAlignerConfig(paragraph_config=ParagraphAlignerConfig()),
+        source_lang="pl",
+        target_lang="cs",
+    )
+
+    assert len(artifact.candidates) == 1
+    candidate = artifact.candidates[0]
+    assert candidate.source_unit_ids == [
+        "source-p-14-s-0001",
+        "source-p-14-s-0002",
+        "source-p-14-s-0003",
+    ]
+    assert candidate.target_unit_ids == ["target-p-14-s-0001"]
+    assert "fallback_residual_block_alignment" not in candidate.score_components

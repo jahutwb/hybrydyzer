@@ -17,7 +17,7 @@ from hybrydyzer.models.ingest import Paragraph, Sentence
 class SentenceAlignerConfig:
     paragraph_config: ParagraphAlignerConfig
     grouping_penalty: float = 0.06
-    supported_moves: tuple[tuple[int, int], ...] = ((1, 1), (1, 2), (2, 1), (2, 2))
+    supported_moves: tuple[tuple[int, int], ...] = ((1, 1), (1, 2), (2, 1), (2, 2), (1, 3), (3, 1))
     span_config: SpanAlignerConfig | None = None
 
 
