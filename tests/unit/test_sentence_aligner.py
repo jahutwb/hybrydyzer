@@ -522,3 +522,46 @@ def test_align_paragraph_sentences_descends_to_token_only_for_best_non_overlappi
     ]
     assert len(token_ids) == len(set(token_ids))
     assert any(candidate.recursion_stop_reason == "token_overlap_already_claimed" for candidate in span_candidates)
+
+
+def test_align_paragraph_sentences_keeps_aligned_prefix_and_falls_back_on_residual_tail() -> None:
+    source = _paragraph(
+        "source-p-fallback",
+        "Pierwsze zdanie. Jedno dlugie zdanie.",
+        ["Pierwsze zdanie.", "Jedno dlugie zdanie."],
+    )
+    target = _paragraph(
+        "target-p-fallback",
+        "Prvni veta. Druha veta. Treti veta.",
+        ["Prvni veta.", "Druha veta.", "Treti veta."],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("Pierwsze zdanie.", "Prvni veta."): 0.92,
+            ("Jedno dlugie zdanie.", "Druha veta. Treti veta."): 0.81,
+        }
+    )
+
+    artifact = align_paragraph_sentences(
+        source,
+        target,
+        backend,
+        SentenceAlignerConfig(
+            paragraph_config=ParagraphAlignerConfig(),
+            supported_moves=((1, 1),),
+        ),
+        source_lang="pl",
+        target_lang="cs",
+    )
+
+    assert len(artifact.candidates) == 2
+    assert artifact.candidates[0].source_unit_ids == ["source-p-fallback-s-0001"]
+    assert artifact.candidates[0].target_unit_ids == ["target-p-fallback-s-0001"]
+    tail_candidate = artifact.candidates[1]
+    assert tail_candidate.source_unit_ids == ["source-p-fallback-s-0002"]
+    assert tail_candidate.target_unit_ids == [
+        "target-p-fallback-s-0002",
+        "target-p-fallback-s-0003",
+    ]
+    assert tail_candidate.score_components["fallback_residual_block_alignment"] == 1.0
+    assert tail_candidate.diagnostic_metadata["sentence_alignment_mode"] == "residual_tail_fallback"

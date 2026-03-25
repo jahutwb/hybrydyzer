@@ -70,41 +70,71 @@ def align_paragraph_sentences(
                         backpointers[(next_i, next_j)] = (i, j)
                         move_scores[(next_i, next_j)] = score_components
 
+    candidate_specs: list[tuple[list[Sentence], list[Sentence], dict[str, float], dict[str, str | int | float | bool]]]
     if dp[source_count][target_count] == inf:
-        msg = f"Could not align sentence pair {source_paragraph.id} -> {target_paragraph.id}"
-        raise ValueError(msg)
+        reachable_cursor = _best_reachable_cursor(dp, source_count=source_count, target_count=target_count)
+        if reachable_cursor is None:
+            score_components = _score_sentence_group(
+                source_sentences,
+                target_sentences,
+                embedding_backend,
+                config,
+            )
+            score_components["fallback_full_block_alignment"] = 1.0
+            candidate_specs = [
+                (
+                    source_sentences,
+                    target_sentences,
+                    score_components,
+                    {"sentence_alignment_mode": "full_block_fallback"},
+                )
+            ]
+        else:
+            candidate_specs = _traceback_sentence_candidate_specs(
+                reachable_cursor,
+                source_sentences,
+                target_sentences,
+                backpointers,
+                move_scores,
+            )
+            tail_source = source_sentences[reachable_cursor[0] : source_count]
+            tail_target = target_sentences[reachable_cursor[1] : target_count]
+            tail_score_components = _score_sentence_group(
+                tail_source,
+                tail_target,
+                embedding_backend,
+                config,
+            )
+            tail_score_components["fallback_residual_block_alignment"] = 1.0
+            candidate_specs.append(
+                (
+                    tail_source,
+                    tail_target,
+                    tail_score_components,
+                    {"sentence_alignment_mode": "residual_tail_fallback"},
+                )
+            )
+    else:
+        candidate_specs = _traceback_sentence_candidate_specs(
+            (source_count, target_count),
+            source_sentences,
+            target_sentences,
+            backpointers,
+            move_scores,
+        )
 
-    candidates: list[AlignmentCandidate] = []
-    cursor = (source_count, target_count)
-    candidate_index = 0
-    while cursor != (0, 0):
-        prev_i, prev_j = backpointers[cursor]
-        source_group = source_sentences[prev_i : cursor[0]]
-        target_group = target_sentences[prev_j : cursor[1]]
-        candidate_index += 1
-        score_components = move_scores[cursor]
-        source_text = " ".join(sentence.text for sentence in source_group)
-        target_text = " ".join(sentence.text for sentence in target_group)
-        lexical_scorer = config.paragraph_config.lexical_scorer
-        sentence_candidate = AlignmentCandidate(
+    candidates = []
+    for candidate_index, (source_group, target_group, score_components, diagnostic_metadata) in enumerate(
+        candidate_specs,
+        start=1,
+    ):
+        sentence_candidate = _build_sentence_candidate(
             candidate_id=f"{source_paragraph.id}__{target_paragraph.id}__s-{candidate_index:04d}",
-            candidate_type="sentence",
-            source_unit_ids=[sentence.id for sentence in source_group],
-            target_unit_ids=[sentence.id for sentence in target_group],
-            source_span=CharacterSpan(
-                char_start=source_group[0].char_start,
-                char_end=source_group[-1].char_end,
-            ),
-            target_span=CharacterSpan(
-                char_start=target_group[0].char_start,
-                char_end=target_group[-1].char_end,
-            ),
-            alignment_confidence=score_components["total_score"],
+            source_group=source_group,
+            target_group=target_group,
             score_components=score_components,
-            source_surface_text=source_text,
-            target_surface_text=target_text,
-            source_lemmas=_lemmatize_text(lexical_scorer, source_text, side="source"),
-            target_lemmas=_lemmatize_text(lexical_scorer, target_text, side="target"),
+            lexical_scorer=config.paragraph_config.lexical_scorer,
+            diagnostic_metadata=diagnostic_metadata,
         )
         if config.span_config is not None:
             attach_span_alignment_to_sentence_candidate(
@@ -118,9 +148,7 @@ def align_paragraph_sentences(
                 profiler=profiler,
             )
         candidates.append(sentence_candidate)
-        cursor = (prev_i, prev_j)
 
-    candidates.reverse()
     if profiler is not None:
         profiler.increment("sentence_candidate_count", len(candidates))
         profiler.increment(
@@ -154,6 +182,86 @@ class _nullcontext:
 class _SentenceGroup:
     sentences: tuple[Sentence, ...]
     text: str
+
+
+def _best_reachable_cursor(
+    dp: list[list[float]],
+    *,
+    source_count: int,
+    target_count: int,
+) -> tuple[int, int] | None:
+    best: tuple[int, int] | None = None
+    best_coverage = -1
+    best_cost = inf
+    for i, row in enumerate(dp):
+        for j, cost in enumerate(row):
+            if cost == inf or (i == 0 and j == 0):
+                continue
+            if i >= source_count or j >= target_count:
+                continue
+            coverage = i + j
+            if coverage > best_coverage or (coverage == best_coverage and cost < best_cost):
+                best = (i, j)
+                best_coverage = coverage
+                best_cost = cost
+    return best
+
+
+def _traceback_sentence_candidate_specs(
+    cursor: tuple[int, int],
+    source_sentences: list[Sentence],
+    target_sentences: list[Sentence],
+    backpointers: dict[tuple[int, int], tuple[int, int]],
+    move_scores: dict[tuple[int, int], dict[str, float]],
+) -> list[tuple[list[Sentence], list[Sentence], dict[str, float], dict[str, str | int | float | bool]]]:
+    specs: list[tuple[list[Sentence], list[Sentence], dict[str, float], dict[str, str | int | float | bool]]] = []
+    while cursor != (0, 0):
+        prev_i, prev_j = backpointers[cursor]
+        specs.append(
+            (
+                source_sentences[prev_i : cursor[0]],
+                target_sentences[prev_j : cursor[1]],
+                move_scores[cursor],
+                {},
+            )
+        )
+        cursor = (prev_i, prev_j)
+    specs.reverse()
+    return specs
+
+
+def _build_sentence_candidate(
+    *,
+    candidate_id: str,
+    source_group: list[Sentence],
+    target_group: list[Sentence],
+    score_components: dict[str, float],
+    lexical_scorer,
+    diagnostic_metadata: dict[str, str | int | float | bool] | None = None,
+) -> AlignmentCandidate:
+    source_text = " ".join(sentence.text for sentence in source_group)
+    target_text = " ".join(sentence.text for sentence in target_group)
+    return AlignmentCandidate(
+        candidate_id=candidate_id,
+        candidate_type="sentence",
+        source_unit_ids=[sentence.id for sentence in source_group],
+        target_unit_ids=[sentence.id for sentence in target_group],
+        source_span=CharacterSpan(
+            char_start=source_group[0].char_start,
+            char_end=source_group[-1].char_end,
+        ),
+        target_span=CharacterSpan(
+            char_start=target_group[0].char_start,
+            char_end=target_group[-1].char_end,
+        ),
+        alignment_confidence=score_components["total_score"],
+        score_components=score_components,
+        diagnostic_metadata=diagnostic_metadata or {},
+        source_surface_text=source_text,
+        target_surface_text=target_text,
+        source_lemmas=_lemmatize_text(lexical_scorer, source_text, side="source"),
+        target_lemmas=_lemmatize_text(lexical_scorer, target_text, side="target"),
+    )
 
 
 def _score_sentence_group(
