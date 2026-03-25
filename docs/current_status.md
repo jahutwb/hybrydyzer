@@ -75,6 +75,12 @@ To jest ważne dla downstream, żeby:
   - wykrywanie stabilnych anchorów `1:1`
   - cięcie rozdziału na lokalne pasma
   - monotoniczny lokalny DP tylko między anchorami
+- Anchor detection jest już repeat-aware:
+  - krótkie, powtarzalne akapity typu refren / slogan nie mogą być strong anchorami
+  - fingerprint akapitu jest liczony po normalizacji `lowercase + strip punctuation + collapse spaces`
+  - anchor score dostaje `repeat_penalty`
+  - tie-break preferuje mniejszy `positional_error`, większą lokalną stabilność i lepszy `retrieval_rank`
+- Powtarzalne akapity nadal mogą być finalnie alignowane przez local DP wewnątrz pasma.
 - Ma pełne pokrycie rozdziału.
 - Dopuszcza grupowania:
   - `(1,1)`
@@ -89,6 +95,14 @@ To jest ważne dla downstream, żeby:
   - `anchor_selected`
   - `anchor_score`
   - `retrieval_rank`
+  - `repeat_count_source`
+  - `repeat_count_target`
+  - `repeat_penalty`
+  - `positional_error`
+  - `local_anchor_stability`
+- `AlignmentCandidate.diagnostic_metadata` przechowuje też tekstowe przyczyny diagnostyczne, np.:
+  - `anchor_selected_reason`
+  - `anchor_rejected_reason`
 
 #### Sentence alignment
 

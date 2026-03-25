@@ -35,6 +35,10 @@ class ParagraphAlignerConfig:
     anchor_min_embedding_similarity: float = 0.90
     anchor_min_sentence_count_ratio: float = 0.50
     anchor_min_position_prior: float = 0.45
+    repeat_penalty_weight: float = 0.18
+    anchor_local_stability_weight: float = 0.08
+    repeat_short_max_tokens: int = 6
+    repeat_short_max_chars: int = 48
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,7 @@ class _AnchorCandidate:
     retrieval_rank: int
     anchor_score: float
     score_components: dict[str, float]
+    diagnostic_metadata: dict[str, str | int | float | bool]
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,8 @@ class _ChapterAlignmentContext:
     target_count: int
     source_rare_lemmas: list[set[str]]
     target_rare_lemmas: list[set[str]]
+    source_repeat_counts: list[int]
+    target_repeat_counts: list[int]
 
 
 def align_chapter_paragraphs(
@@ -180,6 +187,7 @@ def _align_between_anchors(
                 target_group=[target_paragraphs[anchor.target_index]],
                 score_components=anchor_score_components,
                 lexical_scorer=config.lexical_scorer,
+                diagnostic_metadata=anchor.diagnostic_metadata,
             )
         )
         previous_source = anchor.source_index
@@ -309,6 +317,12 @@ def _align_local_segment(
                 target_group=target_group,
                 score_components=move_scores[cursor],
                 lexical_scorer=config.lexical_scorer,
+                diagnostic_metadata=_local_candidate_diagnostics(
+                    source_group=source_group,
+                    target_group=target_group,
+                    score_components=move_scores[cursor],
+                    config=config,
+                ),
             )
         )
         cursor = (prev_i, prev_j)
@@ -382,11 +396,36 @@ def _select_anchor_candidates(
                 score_cache=score_cache,
             )
             anchor_score = _anchor_score(score_components)
+            local_anchor_stability = _local_anchor_stability(
+                source_paragraphs,
+                target_paragraphs,
+                embedding_backend,
+                config,
+                source_index=source_index,
+                target_index=target_index,
+                chapter_context=chapter_context,
+                score_cache=score_cache,
+            )
+            repeat_penalty = _repeat_penalty(
+                score_components["repeat_count_source"],
+                score_components["repeat_count_target"],
+                config,
+            )
+            score_components["repeat_penalty"] = repeat_penalty
+            score_components["local_anchor_stability"] = local_anchor_stability
+            anchor_score = max(0.0, anchor_score + config.anchor_local_stability_weight * local_anchor_stability - repeat_penalty)
+            reject_reason = _anchor_rejected_reason(
+                source_paragraph=source_paragraphs[source_index],
+                target_paragraph=target_paragraphs[target_index],
+                score_components=score_components,
+                config=config,
+            )
             if (
                 anchor_score < config.anchor_min_score
                 or score_components["embedding_similarity"] < config.anchor_min_embedding_similarity
                 or score_components["sentence_count_ratio"] < config.anchor_min_sentence_count_ratio
                 or score_components["position_prior"] < config.anchor_min_position_prior
+                or reject_reason is not None
             ):
                 continue
             anchor = _AnchorCandidate(
@@ -395,12 +434,16 @@ def _select_anchor_candidates(
                 retrieval_rank=retrieval_candidate.rank,
                 anchor_score=anchor_score,
                 score_components=score_components,
+                diagnostic_metadata={
+                    "anchor_selected_reason": "mutual_best_stable_anchor",
+                    "anchor_rejected_reason": "",
+                },
             )
             current_source = best_by_source.get(source_index)
-            if current_source is None or anchor.anchor_score > current_source.anchor_score:
+            if current_source is None or _anchor_priority(anchor) > _anchor_priority(current_source):
                 best_by_source[source_index] = anchor
             current_target = best_by_target.get(target_index)
-            if current_target is None or anchor.anchor_score > current_target.anchor_score:
+            if current_target is None or _anchor_priority(anchor) > _anchor_priority(current_target):
                 best_by_target[target_index] = anchor
 
     mutual = [
@@ -435,6 +478,16 @@ def _anchor_score(score_components: dict[str, float]) -> float:
         + 0.07 * score_components["number_overlap"]
         + 0.07 * score_components["anchor_overlap"]
         + 0.06 * score_components["lexical_coverage_bidirectional"]
+    )
+
+
+def _anchor_priority(anchor: _AnchorCandidate) -> tuple[float, float, float, float, float]:
+    return (
+        anchor.anchor_score,
+        -anchor.score_components["positional_error"],
+        anchor.score_components.get("local_anchor_stability", 0.0),
+        -float(anchor.retrieval_rank),
+        -float(anchor.target_index),
     )
 
 
@@ -483,6 +536,7 @@ def _build_candidate(
     target_group: list[Paragraph],
     score_components: dict[str, float],
     lexical_scorer: LexicalCoverageScorer | None,
+    diagnostic_metadata: dict[str, str | int | float | bool] | None = None,
 ) -> AlignmentCandidate:
     source_text = "\n\n".join(paragraph.text for paragraph in source_group)
     target_text = "\n\n".join(paragraph.text for paragraph in target_group)
@@ -495,6 +549,7 @@ def _build_candidate(
         target_span=_character_span(target_group),
         alignment_confidence=score_components["total_score"],
         score_components=score_components,
+        diagnostic_metadata=diagnostic_metadata or {},
         source_surface_text=source_text,
         target_surface_text=target_text,
         source_lemmas=_lemmatize_text(lexical_scorer, source_text, side="source"),
@@ -550,6 +605,17 @@ def _score_group(
         embedding_backend=embedding_backend,
         config=config,
     )
+    score_components["repeat_count_source"] = float(_group_repeat_count(source_group, chapter_context, side="source"))
+    score_components["repeat_count_target"] = float(_group_repeat_count(target_group, chapter_context, side="target"))
+    score_components["repeat_penalty"] = _repeat_penalty(
+        score_components["repeat_count_source"],
+        score_components["repeat_count_target"],
+        config,
+    )
+    score_components["positional_error"] = abs(
+        score_components["position_prior"] - 1.0
+    )
+    score_components["local_anchor_stability"] = 0.0
     score_cache[cache_key] = dict(score_components)
     return score_components
 
@@ -647,7 +713,117 @@ def _build_chapter_alignment_context(
         target_count=len(target_paragraphs),
         source_rare_lemmas=_rare_lemmas_by_paragraph(source_paragraphs, config.lexical_scorer, side="source"),
         target_rare_lemmas=_rare_lemmas_by_paragraph(target_paragraphs, config.lexical_scorer, side="target"),
+        source_repeat_counts=_repeat_counts_by_paragraph(source_paragraphs),
+        target_repeat_counts=_repeat_counts_by_paragraph(target_paragraphs),
     )
+
+
+def _repeat_counts_by_paragraph(paragraphs: list[Paragraph]) -> list[int]:
+    fingerprints = [_paragraph_fingerprint(paragraph.text) for paragraph in paragraphs]
+    frequencies = Counter(fingerprints)
+    return [frequencies[fingerprint] for fingerprint in fingerprints]
+
+
+def _paragraph_fingerprint(text: str) -> str:
+    normalized = re.sub(r"[^\w\s]", " ", text.casefold())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized
+
+
+def _group_repeat_count(
+    paragraphs: list[Paragraph],
+    chapter_context: _ChapterAlignmentContext,
+    *,
+    side: str,
+) -> int:
+    counts = chapter_context.source_repeat_counts if side == "source" else chapter_context.target_repeat_counts
+    return max((counts[paragraph.index - 1] for paragraph in paragraphs), default=1)
+
+
+def _repeat_penalty(repeat_count_source: float, repeat_count_target: float, config: ParagraphAlignerConfig) -> float:
+    repeat_excess = max(0.0, repeat_count_source - 1.0) + max(0.0, repeat_count_target - 1.0)
+    return min(config.repeat_penalty_weight, 0.06 * repeat_excess)
+
+
+def _is_short_repeat_paragraph(paragraph: Paragraph, repeat_count: float, config: ParagraphAlignerConfig) -> bool:
+    token_count = len(re.findall(r"\w+", paragraph.text))
+    return repeat_count > 1.0 and (
+        token_count <= config.repeat_short_max_tokens or len(paragraph.text) <= config.repeat_short_max_chars
+    )
+
+
+def _anchor_rejected_reason(
+    *,
+    source_paragraph: Paragraph,
+    target_paragraph: Paragraph,
+    score_components: dict[str, float],
+    config: ParagraphAlignerConfig,
+) -> str | None:
+    if _is_short_repeat_paragraph(source_paragraph, score_components["repeat_count_source"], config) or _is_short_repeat_paragraph(
+        target_paragraph,
+        score_components["repeat_count_target"],
+        config,
+    ):
+        return "repeat_short_paragraph"
+    return None
+
+
+def _local_anchor_stability(
+    source_paragraphs: list[Paragraph],
+    target_paragraphs: list[Paragraph],
+    embedding_backend: EmbeddingBackend,
+    config: ParagraphAlignerConfig,
+    *,
+    source_index: int,
+    target_index: int,
+    chapter_context: _ChapterAlignmentContext,
+    score_cache: dict[tuple[int, int, int, int], dict[str, float]],
+) -> float:
+    neighbor_scores: list[float] = []
+    for source_neighbor, target_neighbor in (
+        (source_index - 1, target_index - 1),
+        (source_index + 1, target_index + 1),
+    ):
+        if not (0 <= source_neighbor < len(source_paragraphs) and 0 <= target_neighbor < len(target_paragraphs)):
+            continue
+        neighbor_score = _score_group(
+            [source_paragraphs[source_neighbor]],
+            [target_paragraphs[target_neighbor]],
+            embedding_backend,
+            config,
+            source_start_index=source_neighbor,
+            target_start_index=target_neighbor,
+            chapter_context=chapter_context,
+            score_cache=score_cache,
+        )
+        neighbor_scores.append(neighbor_score["total_score"])
+    if not neighbor_scores:
+        return 0.0
+    return sum(neighbor_scores) / len(neighbor_scores)
+
+
+def _local_candidate_diagnostics(
+    *,
+    source_group: list[Paragraph],
+    target_group: list[Paragraph],
+    score_components: dict[str, float],
+    config: ParagraphAlignerConfig,
+) -> dict[str, str | int | float | bool]:
+    if len(source_group) == 1 and len(target_group) == 1:
+        if _is_short_repeat_paragraph(source_group[0], score_components["repeat_count_source"], config) or _is_short_repeat_paragraph(
+            target_group[0],
+            score_components["repeat_count_target"],
+            config,
+        ):
+            rejected_reason = "repeat_short_paragraph"
+        else:
+            rejected_reason = "not_selected_as_anchor"
+    else:
+        rejected_reason = "aligned_by_local_dp_group"
+    return {
+        "anchor_selected_reason": "",
+        "anchor_rejected_reason": rejected_reason,
+    }
 
 
 def _rare_lemmas_by_paragraph(

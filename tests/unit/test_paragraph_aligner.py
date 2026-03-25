@@ -340,3 +340,73 @@ def test_align_chapter_paragraphs_local_dp_keeps_one_to_two_grouping_inside_band
         ["t6-p-0002", "t6-p-0003"],
         ["t6-p-0004"],
     ]
+
+
+def test_align_chapter_paragraphs_does_not_promote_repeated_refrains_to_anchors() -> None:
+    source = _chapter(
+        "source-ch-007",
+        7,
+        "Chapter 7",
+        [
+            _paragraph("s7-p-0001", 1, "intro report 1900"),
+            _paragraph("s7-p-0002", 2, "hop, hop, hop!"),
+            _paragraph("s7-p-0003", 3, "bridge left unique"),
+            _paragraph("s7-p-0004", 4, "hop, hop, hop!"),
+            _paragraph("s7-p-0005", 5, "bridge right unique"),
+            _paragraph("s7-p-0006", 6, "outro report 1914"),
+        ],
+    )
+    target = _chapter(
+        "target-ch-007",
+        7,
+        "Chapter 7",
+        [
+            _paragraph("t7-p-0001", 1, "uvod zprava 1900"),
+            _paragraph("t7-p-0002", 2, "Hop, hop, hop!"),
+            _paragraph("t7-p-0003", 3, "most vlevo jedinecny"),
+            _paragraph("t7-p-0004", 4, "Hop, hop, hop!"),
+            _paragraph("t7-p-0005", 5, "most vpravo jedinecny"),
+            _paragraph("t7-p-0006", 6, "epilog zprava 1914"),
+        ],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("intro report 1900", "uvod zprava 1900"): 0.99,
+            ("hop, hop, hop!", "Hop, hop, hop!"): 0.999,
+            ("bridge left unique", "most vlevo jedinecny"): 0.98,
+            ("bridge right unique", "most vpravo jedinecny"): 0.98,
+            ("outro report 1914", "epilog zprava 1914"): 0.99,
+        }
+    )
+
+    artifact = align_chapter_paragraphs(
+        source,
+        target,
+        backend,
+        ParagraphAlignerConfig(
+            retrieval_position_band=3,
+            retrieval_top_k=3,
+            local_band_padding=1,
+            anchor_min_score=0.80,
+            anchor_min_embedding_similarity=0.90,
+        ),
+    )
+
+    anchor_candidates = [
+        candidate for candidate in artifact.candidates if candidate.score_components["anchor_selected"] == 1.0
+    ]
+    assert [candidate.source_unit_ids for candidate in anchor_candidates] == [
+        ["s7-p-0001"],
+        ["s7-p-0003"],
+        ["s7-p-0005"],
+        ["s7-p-0006"],
+    ]
+    assert all(candidate.source_surface_text != "hop, hop, hop!" for candidate in anchor_candidates)
+    assert all(candidate.score_components["repeat_penalty"] > 0.0 for candidate in artifact.candidates if candidate.source_surface_text == "hop, hop, hop!")
+    assert all(
+        candidate.diagnostic_metadata.get("anchor_rejected_reason") == "repeat_short_paragraph"
+        for candidate in artifact.candidates
+        if candidate.source_surface_text == "hop, hop, hop!"
+    )
+    refrain_candidates = [candidate for candidate in artifact.candidates if candidate.source_surface_text == "hop, hop, hop!"]
+    assert [candidate.target_surface_text for candidate in refrain_candidates] == ["Hop, hop, hop!", "Hop, hop, hop!"]

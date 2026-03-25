@@ -23,6 +23,7 @@ class AlignmentCandidate(StrictModel):
     target_span: CharacterSpan
     alignment_confidence: float
     score_components: dict[str, float]
+    diagnostic_metadata: dict[str, str | int | float | bool] = Field(default_factory=dict)
     source_surface_text: str
     target_surface_text: str
     source_lemmas: list[str] = Field(default_factory=list)
