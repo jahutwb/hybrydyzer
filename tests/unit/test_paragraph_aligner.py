@@ -16,13 +16,18 @@ from hybrydyzer.paths import REPO_ROOT
 class FakeEmbeddingBackend(EmbeddingBackend):
     def __init__(self, scores: dict[tuple[str, str], float]) -> None:
         self._scores = scores
+        self.calls: list[tuple[str, str]] = []
 
     @property
     def model_id(self) -> str:
         return "fake-backend"
 
     def similarity(self, source_text: str, target_text: str) -> float:
+        self.calls.append((source_text, target_text))
         return self._scores.get((source_text, target_text), 0.05)
+
+    def prepare_texts(self, texts: list[str]) -> None:
+        return None
 
 
 class FakeLemmatizer(LemmatizerBackend):
@@ -191,3 +196,147 @@ def test_align_chapter_paragraphs_can_use_lemma_dictionary_coverage() -> None:
     assert artifact.candidates[0].score_components["lexical_coverage_target2source"] == 1.0
     assert artifact.candidates[0].score_components["lexical_coverage_bidirectional"] == 1.0
     assert artifact.candidates[0].score_components["form_similarity_bidirectional"] >= 0.75
+
+
+def test_align_chapter_paragraphs_uses_retrieval_band_instead_of_full_bruteforce() -> None:
+    source = _chapter(
+        "source-ch-004",
+        4,
+        "Chapter 4",
+        [_paragraph(f"s4-p-{index:04d}", index, f"source {index}") for index in range(1, 7)],
+    )
+    target = _chapter(
+        "target-ch-004",
+        4,
+        "Chapter 4",
+        [_paragraph(f"t4-p-{index:04d}", index, f"target {index}") for index in range(1, 7)],
+    )
+    scores: dict[tuple[str, str], float] = {}
+    for source_index in range(1, 7):
+        for target_index in range(1, 7):
+            score = 0.95 if source_index == target_index else 0.10
+            if abs(source_index - target_index) == 1:
+                score = 0.40
+            scores[(f"source {source_index}", f"target {target_index}")] = score
+    backend = FakeEmbeddingBackend(scores)
+
+    artifact = align_chapter_paragraphs(
+        source,
+        target,
+        backend,
+        ParagraphAlignerConfig(
+            retrieval_position_band=1,
+            retrieval_top_k=1,
+            local_band_padding=0,
+        ),
+    )
+
+    assert len(artifact.candidates) == 6
+    assert all(candidate.source_unit_ids == [f"s4-p-{index:04d}"] for index, candidate in enumerate(artifact.candidates, start=1))
+    assert len(backend.calls) < 60
+
+
+def test_align_chapter_paragraphs_selects_stable_anchors_and_reports_them() -> None:
+    source = _chapter(
+        "source-ch-005",
+        5,
+        "Chapter 5",
+        [
+            _paragraph("s5-p-0001", 1, "anchor alpha 1900"),
+            _paragraph("s5-p-0002", 2, "middle left"),
+            _paragraph("s5-p-0003", 3, "middle right"),
+            _paragraph("s5-p-0004", 4, "anchor omega 1914"),
+        ],
+    )
+    target = _chapter(
+        "target-ch-005",
+        5,
+        "Chapter 5",
+        [
+            _paragraph("t5-p-0001", 1, "kotva alpha 1900"),
+            _paragraph("t5-p-0002", 2, "stred leva"),
+            _paragraph("t5-p-0003", 3, "stred prava"),
+            _paragraph("t5-p-0004", 4, "kotva omega 1914"),
+        ],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("anchor alpha 1900", "kotva alpha 1900"): 0.99,
+            ("middle left", "stred leva"): 0.83,
+            ("middle right", "stred prava"): 0.84,
+            ("anchor omega 1914", "kotva omega 1914"): 0.99,
+        }
+    )
+
+    artifact = align_chapter_paragraphs(
+        source,
+        target,
+        backend,
+        ParagraphAlignerConfig(
+            retrieval_position_band=1,
+            retrieval_top_k=2,
+            anchor_min_score=0.85,
+            anchor_min_embedding_similarity=0.95,
+        ),
+    )
+
+    anchor_candidates = [
+        candidate for candidate in artifact.candidates if candidate.score_components["anchor_selected"] == 1.0
+    ]
+    assert [candidate.source_unit_ids for candidate in anchor_candidates] == [["s5-p-0001"], ["s5-p-0004"]]
+    assert [candidate.target_unit_ids for candidate in anchor_candidates] == [["t5-p-0001"], ["t5-p-0004"]]
+
+
+def test_align_chapter_paragraphs_local_dp_keeps_one_to_two_grouping_inside_band() -> None:
+    source = _chapter(
+        "source-ch-006",
+        6,
+        "Chapter 6",
+        [
+            _paragraph("s6-p-0001", 1, "prolog anchor"),
+            _paragraph("s6-p-0002", 2, "long source block"),
+            _paragraph("s6-p-0003", 3, "epilog anchor"),
+        ],
+    )
+    target = _chapter(
+        "target-ch-006",
+        6,
+        "Chapter 6",
+        [
+            _paragraph("t6-p-0001", 1, "prolog kotva"),
+            _paragraph("t6-p-0002", 2, "long target part a"),
+            _paragraph("t6-p-0003", 3, "long target part b"),
+            _paragraph("t6-p-0004", 4, "epilog kotva"),
+        ],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("prolog anchor", "prolog kotva"): 0.99,
+            ("epilog anchor", "epilog kotva"): 0.99,
+            ("long source block", "long target part a"): 0.44,
+            ("long source block", "long target part b"): 0.45,
+            ("long source block", "long target part a\n\nlong target part b"): 0.96,
+        }
+    )
+
+    artifact = align_chapter_paragraphs(
+        source,
+        target,
+        backend,
+        ParagraphAlignerConfig(
+            retrieval_position_band=1,
+            retrieval_top_k=2,
+            local_band_padding=1,
+        ),
+    )
+
+    assert [candidate.source_unit_ids for candidate in artifact.candidates] == [
+        ["s6-p-0001"],
+        ["s6-p-0002"],
+        ["s6-p-0003"],
+    ]
+    assert [candidate.target_unit_ids for candidate in artifact.candidates] == [
+        ["t6-p-0001"],
+        ["t6-p-0002", "t6-p-0003"],
+        ["t6-p-0004"],
+    ]

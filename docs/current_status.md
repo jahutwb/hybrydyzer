@@ -66,13 +66,29 @@ To jest ważne dla downstream, żeby:
 
 #### Paragraph alignment
 
-- Jest monotoniczny.
+- Jest teraz dwustopniowy, a nie pełnym brute-force na całym rozdziale.
+- Etap 1:
+  - retrieval kandydatów po embeddingach akapitów
+  - ograniczenie do pozycyjnego bandu
+  - `top-k` kandydatów per source akapit
+- Etap 2:
+  - wykrywanie stabilnych anchorów `1:1`
+  - cięcie rozdziału na lokalne pasma
+  - monotoniczny lokalny DP tylko między anchorami
 - Ma pełne pokrycie rozdziału.
 - Dopuszcza grupowania:
   - `(1,1)`
   - `(1,2)`
   - `(2,1)`
   - `(2,2)`
+- `score_components` na poziomie paragraph zawierają już nie tylko embedding/length/lexical, ale też:
+  - `sentence_count_ratio`
+  - `position_prior`
+  - `named_entity_overlap`
+  - `rare_lemma_overlap`
+  - `anchor_selected`
+  - `anchor_score`
+  - `retrieval_rank`
 
 #### Sentence alignment
 
