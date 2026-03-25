@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import time
 from dataclasses import replace
@@ -20,6 +21,7 @@ from hybrydyzer.profiles.loader import load_language_pair_profile
 
 
 ProgressCallback = Callable[[int, int, float, float | None], None]
+LowerAlignmentProgressCallback = Callable[[int, int, int, str], None]
 
 
 def run_paragraph_alignment_pipeline(
@@ -35,6 +37,8 @@ def run_paragraph_alignment_pipeline(
     checkpoint_dir: Path | None = None,
     resume: bool = False,
     profiler: AlignmentProfiler | None = None,
+    lower_alignment_workers: int = 1,
+    lower_alignment_progress_callback: LowerAlignmentProgressCallback | None = None,
 ) -> AlignmentRunArtifact:
     """Align all chapter pairs 1:1 across two already-trimmed parallel snapshots."""
 
@@ -113,6 +117,10 @@ def run_paragraph_alignment_pipeline(
                     source_lang=source_snapshot.source_lang,
                     target_lang=target_snapshot.source_lang,
                     profiler=profiler,
+                    lower_alignment_workers=lower_alignment_workers,
+                    chapter_index=source_chapter.index,
+                    partial_checkpoint_path=checkpoint_path,
+                    lower_alignment_progress_callback=lower_alignment_progress_callback,
                 )
             if checkpoint_dir is not None:
                 save_chapter_alignment_checkpoint(
@@ -213,11 +221,17 @@ def _attach_sentence_alignments(
     source_lang: str,
     target_lang: str,
     profiler: AlignmentProfiler | None = None,
+    lower_alignment_workers: int = 1,
+    chapter_index: int | None = None,
+    partial_checkpoint_path: Path | None = None,
+    lower_alignment_progress_callback: LowerAlignmentProgressCallback | None = None,
 ) -> None:
     source_by_id = {paragraph.id: paragraph for paragraph in source_paragraphs}
     target_by_id = {paragraph.id: paragraph for paragraph in target_paragraphs}
 
-    for candidate in chapter_alignment.candidates:
+    total_candidates = len(chapter_alignment.candidates)
+
+    def build_child_alignment(candidate: object) -> AlignmentArtifact:
         source_group = [source_by_id[paragraph_id] for paragraph_id in candidate.source_unit_ids]
         target_group = [target_by_id[paragraph_id] for paragraph_id in candidate.target_unit_ids]
         source_block = _compose_paragraph_block(
@@ -228,7 +242,7 @@ def _attach_sentence_alignments(
             paragraph_id=f"{candidate.candidate_id}__target_block",
             paragraphs=target_group,
         )
-        candidate.child_alignment_artifact = align_paragraph_sentences(
+        return align_paragraph_sentences(
             source_block,
             target_block,
             embedding_backend,
@@ -237,6 +251,37 @@ def _attach_sentence_alignments(
             target_lang=target_lang,
             profiler=profiler,
         )
+
+    def on_candidate_completed(candidate_index: int, candidate: object, child_alignment: AlignmentArtifact) -> None:
+        candidate.child_alignment_artifact = child_alignment
+        if partial_checkpoint_path is not None and chapter_index is not None:
+            save_chapter_alignment_checkpoint(
+                output_dir=partial_checkpoint_path.parent,
+                chapter_index=chapter_index,
+                chapter_alignment=chapter_alignment,
+            )
+        if lower_alignment_progress_callback is not None:
+            lower_alignment_progress_callback(
+                chapter_index or 0,
+                candidate_index,
+                total_candidates,
+                candidate.candidate_id,
+            )
+
+    if lower_alignment_workers <= 1 or len(chapter_alignment.candidates) <= 1:
+        for candidate_index, candidate in enumerate(chapter_alignment.candidates, start=1):
+            child_alignment = build_child_alignment(candidate)
+            on_candidate_completed(candidate_index, candidate, child_alignment)
+        return
+
+    with ThreadPoolExecutor(max_workers=lower_alignment_workers) as executor:
+        futures = {
+            executor.submit(build_child_alignment, candidate): (candidate_index, candidate)
+            for candidate_index, candidate in enumerate(chapter_alignment.candidates, start=1)
+        }
+        for future in as_completed(futures):
+            candidate_index, candidate = futures[future]
+            on_candidate_completed(candidate_index, candidate, future.result())
 
 
 def _resolve_sentence_config(

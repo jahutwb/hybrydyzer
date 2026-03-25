@@ -256,6 +256,18 @@ Sidecar liczy osobno:
 
 Ma to służyć do estymacji pełnego runu po przetworzeniu krótkiego wycinka, bez mieszania tych danych do głównego alignment artifactu.
 
+Dodatkowo pipeline paragraph alignmentu ma teraz `lower_alignment_workers`, a CLI:
+
+- `scripts/run_paragraph_alignment_pipeline.py --lower-alignment-workers N`
+
+To równolegli poziomy `sentence/span/token` per paragraph candidate po zakończeniu paragraph alignmentu. Nie zmienia semantyki alignmentu; ma tylko lepiej wykorzystać wielordzeniowy CPU przy jednej współdzielonej karcie GPU.
+
+Runner zapisuje też teraz postęp wewnątrz rozdziału do:
+
+- `work_dir/lower_alignment_progress.json`
+
+oraz nadpisuje częściowy checkpoint chaptera po każdym domkniętym `paragraph -> sentence/span/token` bloku. To ma zapobiegać sytuacji, w której długi rozdział znika bez żadnego śladu po abortcie albo awarii procesu.
+
 ### 3. Przegląd kilku trudniejszych przypadków
 
 Przed pełnym runem dobrze jeszcze obejrzeć ręcznie:

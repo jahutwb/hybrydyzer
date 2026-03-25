@@ -47,11 +47,13 @@ def main() -> None:
     parser.add_argument("--chapter-from", type=int)
     parser.add_argument("--chapter-to", type=int)
     parser.add_argument("--profiling-json")
+    parser.add_argument("--lower-alignment-workers", type=int, default=1)
     args = parser.parse_args()
 
     work_dir = Path(args.work_dir)
     checkpoints_dir = work_dir / "alignment_checkpoints"
     progress_json_path = work_dir / "alignment_progress.json"
+    lower_progress_json_path = work_dir / "lower_alignment_progress.json"
 
     if args.source_snapshot_json and args.target_snapshot_json:
         source_payload = json.loads(Path(args.source_snapshot_json).read_text(encoding="utf-8"))
@@ -135,6 +137,30 @@ def main() -> None:
             flush=True,
         )
 
+    def lower_alignment_progress_callback(
+        chapter_index: int,
+        completed_candidates: int,
+        total_candidates: int,
+        candidate_id: str,
+    ) -> None:
+        elapsed_seconds = time.time() - run_start
+        payload = {
+            "chapter_index": chapter_index,
+            "completed_candidates": completed_candidates,
+            "total_candidates": total_candidates,
+            "elapsed_seconds": elapsed_seconds,
+            "last_completed_candidate_id": candidate_id,
+        }
+        lower_progress_json_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(
+            f"[chapter {chapter_index}] lower {completed_candidates}/{total_candidates} "
+            f"elapsed={_format_seconds(elapsed_seconds)} last={candidate_id}",
+            flush=True,
+        )
+
     artifact = run_paragraph_alignment_pipeline(
         source_snapshot,
         target_snapshot,
@@ -146,6 +172,8 @@ def main() -> None:
         resume=args.resume,
         progress_callback=progress_callback,
         profiler=profiler,
+        lower_alignment_workers=args.lower_alignment_workers,
+        lower_alignment_progress_callback=lower_alignment_progress_callback,
     )
     Path(args.output_json).write_text(
         json.dumps(artifact.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",

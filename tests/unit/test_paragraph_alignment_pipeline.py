@@ -300,6 +300,77 @@ def test_run_paragraph_alignment_pipeline_collects_profiling_sidecar() -> None:
     assert summary["seconds_per_source_paragraph"] >= 0.0
 
 
+def test_run_paragraph_alignment_pipeline_supports_parallel_lower_alignment_workers() -> None:
+    source_snapshot = _snapshot("source", "pl", "source")
+    source_snapshot.chapters[0].paragraphs = [
+        _paragraph_with_sentences("source-p-0001", 1, "Ala ma kota.", ["Ala ma kota."]),
+        _paragraph_with_sentences("source-p-0002", 2, "Kot ma Ale.", ["Kot ma Ale."]),
+    ]
+    target_snapshot = _snapshot("target", "cs", "target")
+    target_snapshot.chapters[0].paragraphs = [
+        _paragraph_with_sentences("target-p-0001", 1, "Alena ma kocku.", ["Alena ma kocku."]),
+        _paragraph_with_sentences("target-p-0002", 2, "Kocour zna Alenu.", ["Kocour zna Alenu."]),
+    ]
+
+    artifact = run_paragraph_alignment_pipeline(
+        source_snapshot,
+        target_snapshot,
+        FakeEmbeddingBackend(),
+        sentence_config=SentenceAlignerConfig(paragraph_config=ParagraphAlignerConfig()),
+        lower_alignment_workers=2,
+    )
+
+    assert len(artifact.chapter_alignments[0].candidates) == 2
+    for candidate in artifact.chapter_alignments[0].candidates:
+        assert candidate.child_alignment_artifact is not None
+        assert candidate.child_alignment_artifact.alignment_level == "sentence"
+
+
+def test_run_paragraph_alignment_pipeline_reports_lower_alignment_progress() -> None:
+    source_snapshot = _snapshot("source", "pl", "source")
+    target_snapshot = ParsedCorpusSnapshot(
+        snapshot_id="target",
+        source_lang="cs",
+        title="Fixture",
+        metadata=IngestMetadata(
+            manifest_id="target-manifest",
+            source_file_ids=["target"],
+            parser="fixture",
+            parser_version="1",
+            parallel_text_scope=ParallelTextScope(scope_status="full"),
+        ),
+        chapters=[
+            Chapter(
+                id="target-ch-001",
+                index=1,
+                title="Chapter 1",
+                label="Chapter 1",
+                source_path=None,
+                paragraphs=[
+                    _paragraph("target-p-0001", 1, "alfa jedna"),
+                    _paragraph("target-p-0002", 2, "beta dva"),
+                ],
+            )
+        ],
+    )
+    events: list[tuple[int, int, int, str]] = []
+
+    run_paragraph_alignment_pipeline(
+        source_snapshot,
+        target_snapshot,
+        FakeEmbeddingBackend(),
+        sentence_config=SentenceAlignerConfig(paragraph_config=ParagraphAlignerConfig()),
+        lower_alignment_progress_callback=lambda chapter_index, completed_candidates, total_candidates, candidate_id: events.append(
+            (chapter_index, completed_candidates, total_candidates, candidate_id)
+        ),
+    )
+
+    assert len(events) == 2
+    assert events[-1][0] == 1
+    assert events[-1][1] == 2
+    assert events[-1][2] == 2
+
+
 def test_run_paragraph_alignment_pipeline_builds_sentence_alignment_for_grouped_paragraph_blocks() -> None:
     source_snapshot = _snapshot("source", "pl", "source")
     source_snapshot.chapters[0].paragraphs = [
