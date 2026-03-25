@@ -133,3 +133,36 @@ def test_stanza_analysis_backend_extracts_negation_polarity_from_morph_features(
     assert analysis.tokens[1].lemma == "zapálit"
     assert analysis.tokens[1].polarity == "neg"
     assert analysis.tokens[1].morph_features["Polarity"] == "Neg"
+
+
+def test_stanza_analysis_backend_can_prepare_texts_into_cache() -> None:
+    backend = StanzaAnalysisBackend(use_gpu=False)
+    calls: list[str] = []
+
+    def fake_pipeline(text: str) -> _FakeDocument:
+        calls.append(text)
+        return _FakeDocument(
+            [
+                _FakeSentence(
+                    text,
+                    [
+                        _FakeWord(
+                            text,
+                            text.casefold(),
+                            "NOUN",
+                            start_char=0,
+                            end_char=len(text),
+                            head=0,
+                            deprel="root",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    backend._pipelines["pl"] = fake_pipeline
+
+    backend.prepare_texts("pl", ["Ala", "Kot", "Ala"])
+    backend.analyze("pl", "Ala")
+
+    assert calls == ["Ala", "Kot"]

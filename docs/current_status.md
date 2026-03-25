@@ -295,6 +295,26 @@ Dodatkowo pipeline paragraph alignmentu ma teraz `lower_alignment_workers`, a CL
 
 To równolegli poziomy `sentence/span/token` per paragraph candidate po zakończeniu paragraph alignmentu. Nie zmienia semantyki alignmentu; ma tylko lepiej wykorzystać wielordzeniowy CPU przy jednej współdzielonej karcie GPU.
 
+Ważna obserwacja wykonawcza z realnego full runu:
+
+- obecny bottleneck nie siedzi głównie w `token`
+- `ThreadPoolExecutor` na niższych poziomach nie daje jeszcze dobrego wykorzystania wielu rdzeni
+- w praktyce proces potrafi wyglądać prawie jednowątkowo, jeśli akurat dominuje paragraph-level lub Pythonowe pętle scorujące
+
+Żeby ograniczyć zbędną pracę, zostały już dodane pierwsze poprawki cache/batchingu:
+
+- `StanzaAnalysisBackend.prepare_texts(lang, texts)` potrafi pregrzać analizę dla wielu tekstów i wkłada wynik do cache po `(lang, text)`
+- `StanzaLemmatizerBackend.prepare_texts(...)` przekazuje ten prewarm dalej
+- `LexicalCoverageScorer` ma teraz własny cache lematów per `(lang, text)` i nie powinien lematyzować tego samego tekstu wielokrotnie
+- alignery `paragraph` i `sentence` przy budowaniu `source_lemmas/target_lemmas` korzystają już z tego cache, a nie wołają lematyzacji za każdym razem od zera
+- `token_aligner` batchowo prewarms embeddingi dla wszystkich token surfaces w danym spanie, zamiast liczyć pierwszy raz każdą powierzchnię w pętli `token x token`
+- pipeline prewarms chapter-level zasoby językowe dla tekstów akapitów i zdań przed wejściem w właściwy alignment rozdziału
+
+To nie rozwiązuje jeszcze całego problemu przepustowości, ale ogranicza dwa ewidentne źródła marnowania czasu:
+
+- powtórne `Stanza` dla tych samych tekstów
+- zbyt drobne, niebatchowane pierwsze wywołania embeddingów dla tokenów
+
 Runner zapisuje też teraz postęp wewnątrz rozdziału do:
 
 - `work_dir/lower_alignment_progress.json`

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import Lock
 
 from hybrydyzer.dictionary.matcher import DictionaryMatcher
 from hybrydyzer.lemmatization import LemmatizerBackend
@@ -29,13 +30,13 @@ class LexicalCoverageScorer:
     reverse_matcher: DictionaryMatcher
     form_similarity_threshold: float = 0.55
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_lemma_cache", {})
+        object.__setattr__(self, "_cache_lock", Lock())
+
     def score(self, source_text: str, target_text: str) -> LexicalCoverageResult:
-        source_lemmas = _unique_lemmas(
-            token.lemma for token in self.lemmatizer.lemmatise(self.source_lang, source_text)
-        )
-        target_lemmas = _unique_lemmas(
-            token.lemma for token in self.lemmatizer.lemmatise(self.target_lang, target_text)
-        )
+        source_lemmas = self.lemmas_for_text(source_text, side="source")
+        target_lemmas = self.lemmas_for_text(target_text, side="target")
 
         source_eligible = [
             source_lemma
@@ -91,6 +92,32 @@ class LexicalCoverageScorer:
             form_similarity_target2source=form_similarity_target2source,
             form_similarity_bidirectional=form_similarity_bidirectional,
         )
+
+    def lemmas_for_text(self, text: str, *, side: str) -> list[str]:
+        lang = self.source_lang if side == "source" else self.target_lang
+        cache_key = (lang, text)
+        with self._cache_lock:
+            cached = self._lemma_cache.get(cache_key)
+        if cached is not None:
+            return list(cached)
+
+        lemmas = _unique_lemmas(token.lemma for token in self.lemmatizer.lemmatise(lang, text))
+        with self._cache_lock:
+            self._lemma_cache[cache_key] = tuple(lemmas)
+        return list(lemmas)
+
+    def prepare_texts(
+        self,
+        *,
+        source_texts: list[str] | None = None,
+        target_texts: list[str] | None = None,
+    ) -> None:
+        prepare_texts = getattr(self.lemmatizer, "prepare_texts", None)
+        if callable(prepare_texts):
+            if source_texts:
+                prepare_texts(self.source_lang, list(dict.fromkeys(source_texts)))
+            if target_texts:
+                prepare_texts(self.target_lang, list(dict.fromkeys(target_texts)))
 
 
 def _unique_lemmas(lemmas: list[str] | tuple[str, ...] | object) -> list[str]:

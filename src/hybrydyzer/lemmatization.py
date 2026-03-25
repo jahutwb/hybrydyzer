@@ -37,3 +37,8 @@ class StanzaLemmatizerBackend:
             )
             for token in analysis.tokens
         ]
+
+    def prepare_texts(self, lang: str, texts: list[str]) -> None:
+        prepare_texts = getattr(self._analysis_backend, "prepare_texts", None)
+        if callable(prepare_texts):
+            prepare_texts(lang, texts)

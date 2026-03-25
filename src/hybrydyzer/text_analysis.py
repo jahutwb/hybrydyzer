@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Protocol
 
 
@@ -47,11 +48,13 @@ class StanzaAnalysisBackend:
         self._use_gpu = use_gpu
         self._pipelines: dict[str, object] = {}
         self._analysis_cache: dict[tuple[str, str], TextAnalysis] = {}
+        self._cache_lock = Lock()
 
     def analyze(self, lang: str, text: str) -> TextAnalysis:
-        cached = self._analysis_cache.get((lang, text))
-        if cached is not None:
-            return cached
+        with self._cache_lock:
+            cached = self._analysis_cache.get((lang, text))
+            if cached is not None:
+                return cached
 
         pipeline = self._pipeline(lang)
         document = pipeline(text)
@@ -108,8 +111,13 @@ class StanzaAnalysisBackend:
             sentences=tuple(sentences),
             tokens=tuple(flat_tokens),
         )
-        self._analysis_cache[(lang, text)] = analysis
+        with self._cache_lock:
+            self._analysis_cache[(lang, text)] = analysis
         return analysis
+
+    def prepare_texts(self, lang: str, texts: list[str]) -> None:
+        for text in dict.fromkeys(texts):
+            self.analyze(lang, text)
 
     def _pipeline(self, lang: str) -> object:
         cached = self._pipelines.get(lang)

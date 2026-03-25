@@ -82,6 +82,11 @@ def attach_token_alignment_for_token_lists(
     if profiler is not None:
         profiler.increment("token_source_count", len(source_tokens))
         profiler.increment("token_target_count", len(target_tokens))
+    prepare_texts = getattr(embedding_backend, "prepare_texts", None)
+    if callable(prepare_texts):
+        prepare_texts(
+            [token.surface for token in source_tokens] + [token.surface for token in target_tokens]
+        )
     candidates: list[AlignmentCandidate] = []
     candidate_index = 0
     with profiler.stage("token_alignment_seconds") if profiler is not None else _nullcontext():

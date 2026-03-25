@@ -1029,8 +1029,7 @@ def _lemmatize_text(
 ) -> list[str]:
     if lexical_scorer is None:
         return []
-    lang = lexical_scorer.source_lang if side == "source" else lexical_scorer.target_lang
-    return _unique_lemmas(token.lemma for token in lexical_scorer.lemmatizer.lemmatise(lang, text))
+    return lexical_scorer.lemmas_for_text(text, side=side)
 
 
 def _unique_lemmas(lemmas) -> list[str]:

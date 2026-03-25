@@ -98,6 +98,12 @@ def run_paragraph_alignment_pipeline(
             chapter_alignment = load_chapter_alignment_checkpoint(checkpoint_path)
             elapsed_seconds = 0.0
         else:
+            _warm_chapter_resources(
+                source_chapter.paragraphs,
+                target_chapter.paragraphs,
+                resolved_config=resolved_config,
+                resolved_sentence_config=resolved_sentence_config,
+            )
             chapter_alignment = align_chapter_paragraphs(
                 source_chapter=source_chapter,
                 target_chapter=target_chapter,
@@ -282,6 +288,43 @@ def _attach_sentence_alignments(
         for future in as_completed(futures):
             candidate_index, candidate = futures[future]
             on_candidate_completed(candidate_index, candidate, future.result())
+
+
+def _warm_chapter_resources(
+    source_paragraphs: list[Paragraph],
+    target_paragraphs: list[Paragraph],
+    *,
+    resolved_config: ParagraphAlignerConfig,
+    resolved_sentence_config: SentenceAlignerConfig | None,
+) -> None:
+    source_texts = [paragraph.text for paragraph in source_paragraphs]
+    target_texts = [paragraph.text for paragraph in target_paragraphs]
+    source_sentence_texts = [
+        sentence.text
+        for paragraph in source_paragraphs
+        for sentence in paragraph.sentences
+    ]
+    target_sentence_texts = [
+        sentence.text
+        for paragraph in target_paragraphs
+        for sentence in paragraph.sentences
+    ]
+
+    lexical_scorer = resolved_config.lexical_scorer
+    if lexical_scorer is not None:
+        lexical_scorer.prepare_texts(
+            source_texts=source_texts + source_sentence_texts,
+            target_texts=target_texts + target_sentence_texts,
+        )
+
+    if resolved_sentence_config is None or resolved_sentence_config.span_config is None:
+        return
+
+    analysis_backend = resolved_sentence_config.span_config.analysis_backend
+    prepare_texts = getattr(analysis_backend, "prepare_texts", None)
+    if callable(prepare_texts) and lexical_scorer is not None:
+        prepare_texts(lexical_scorer.source_lang, source_texts + source_sentence_texts)
+        prepare_texts(lexical_scorer.target_lang, target_texts + target_sentence_texts)
 
 
 def _resolve_sentence_config(

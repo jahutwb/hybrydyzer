@@ -11,6 +11,7 @@ from hybrydyzer.text_analysis import AnalyzedSentence, AnalyzedToken
 class FakeEmbeddingBackend(EmbeddingBackend):
     def __init__(self, scores: dict[tuple[str, str], float]) -> None:
         self._scores = scores
+        self.prepared_batches: list[list[str]] = []
 
     @property
     def model_id(self) -> str:
@@ -20,7 +21,7 @@ class FakeEmbeddingBackend(EmbeddingBackend):
         return self._scores.get((source_text, target_text), 0.0)
 
     def prepare_texts(self, texts: list[str]) -> None:
-        return None
+        self.prepared_batches.append(list(texts))
 
 
 def test_attach_token_alignment_to_span_candidate_aligns_corresponding_words_inside_matched_span() -> None:
@@ -218,6 +219,65 @@ def test_attach_token_alignment_to_span_candidate_uses_dictionary_match_for_toda
     assert span_candidate.child_alignment_artifact.candidates[0].target_surface_text == "dnes"
     assert span_candidate.child_alignment_artifact.candidates[0].score_components["dictionary_match_score"] == 1.0
     assert 0.75 <= span_candidate.child_alignment_artifact.candidates[0].alignment_confidence < 1.0
+
+
+def test_attach_token_alignment_to_span_candidate_prewarms_token_text_embeddings() -> None:
+    source_sentence = AnalyzedSentence(
+        index=1,
+        text="Ala ma kota.",
+        char_start=0,
+        char_end=len("Ala ma kota."),
+        tokens=(
+            AnalyzedToken(1, 1, "Ala", "Ala", "PROPN", 0, 3, 2, "nsubj"),
+            AnalyzedToken(1, 2, "ma", "mieć", "VERB", 4, 6, None, "root"),
+            AnalyzedToken(1, 3, "kota", "kot", "NOUN", 7, 11, 2, "obj"),
+            AnalyzedToken(1, 4, ".", ".", "PUNCT", 11, 12, 2, "punct"),
+        ),
+    )
+    target_sentence = AnalyzedSentence(
+        index=1,
+        text="Alena ma kocoura.",
+        char_start=0,
+        char_end=len("Alena ma kocoura."),
+        tokens=(
+            AnalyzedToken(1, 1, "Alena", "Alena", "PROPN", 0, 5, 2, "nsubj"),
+            AnalyzedToken(1, 2, "ma", "mít", "VERB", 6, 8, None, "root"),
+            AnalyzedToken(1, 3, "kocoura", "kocour", "NOUN", 9, 16, 2, "obj"),
+            AnalyzedToken(1, 4, ".", ".", "PUNCT", 16, 17, 2, "punct"),
+        ),
+    )
+    span_candidate = AlignmentCandidate(
+        candidate_id="span-4",
+        candidate_type="span",
+        source_unit_ids=["sp-s-0004"],
+        target_unit_ids=["tp-s-0004"],
+        source_span=CharacterSpan(char_start=0, char_end=11),
+        target_span=CharacterSpan(char_start=0, char_end=16),
+        alignment_confidence=0.8,
+        score_components={"total_score": 0.8},
+        source_surface_text="Ala ma kota",
+        target_surface_text="Alena ma kocoura",
+        source_lemmas=[],
+        target_lemmas=[],
+    )
+    backend = FakeEmbeddingBackend(
+        {
+            ("Ala", "Alena"): 0.9,
+            ("ma", "ma"): 1.0,
+            ("kota", "kocoura"): 0.8,
+        }
+    )
+
+    attach_token_alignment_to_span_candidate(
+        span_candidate,
+        source_sentence=source_sentence,
+        target_sentence=target_sentence,
+        embedding_backend=backend,
+        config=TokenAlignerConfig(min_token_alignment_confidence=0.0),
+    )
+
+    assert backend.prepared_batches
+    assert set(backend.prepared_batches[0]) >= {"Ala", "ma", "kota", "Alena", "kocoura"}
 
 
 def test_attach_token_alignment_to_span_candidate_penalizes_bare_positive_verb_against_negated_target() -> None:

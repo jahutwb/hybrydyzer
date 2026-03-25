@@ -308,19 +308,7 @@ def _prepare_sentence_texts(
 def _lemmatize_text(lexical_scorer, text: str, *, side: str) -> list[str]:
     if lexical_scorer is None:
         return []
-    lang = lexical_scorer.source_lang if side == "source" else lexical_scorer.target_lang
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for token in lexical_scorer.lemmatizer.lemmatise(lang, text):
-        lemma = token.lemma.strip()
-        if not lemma:
-            continue
-        normalized = lemma.casefold()
-        if normalized in seen:
-            continue
-        seen.add(normalized)
-        ordered.append(lemma)
-    return ordered
+    return lexical_scorer.lemmas_for_text(text, side=side)
 
 
 def _resolve_supported_moves(
