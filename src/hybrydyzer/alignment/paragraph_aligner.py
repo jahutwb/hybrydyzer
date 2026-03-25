@@ -26,12 +26,13 @@ class ParagraphAlignerConfig:
     sentence_count_weight: float = 0.06
     position_prior_weight: float = 0.06
     rare_lemma_weight: float = 0.03
-    supported_moves: tuple[tuple[int, int], ...] = ((1, 1), (1, 2), (2, 1), (2, 2))
+    supported_moves: tuple[tuple[int, int], ...] = ((1, 1), (1, 2), (2, 1), (2, 2), (1, 3), (3, 1))
     lexical_scorer: LexicalCoverageScorer | None = None
     retrieval_position_band: int | None = None
-    min_retrieval_position_band: int = 2
-    retrieval_top_k: int = 4
-    local_band_padding: int = 2
+    min_retrieval_position_band: int = 4
+    retrieval_top_k: int = 6
+    local_band_padding: int = 4
+    relaxed_local_band_padding: int = 10
     anchor_min_score: float = 0.86
     anchor_min_embedding_similarity: float = 0.90
     anchor_min_sentence_count_ratio: float = 0.50
@@ -231,6 +232,43 @@ def _align_local_segment(
     candidate_index_start: int,
     score_cache: dict[tuple[int, int, int, int], dict[str, float]],
 ) -> list[AlignmentCandidate]:
+    return _align_local_segment_with_padding(
+        source_chapter=source_chapter,
+        target_chapter=target_chapter,
+        source_paragraphs=source_paragraphs,
+        target_paragraphs=target_paragraphs,
+        source_start=source_start,
+        source_end=source_end,
+        target_start=target_start,
+        target_end=target_end,
+        embedding_backend=embedding_backend,
+        config=config,
+        retrieval=retrieval,
+        chapter_context=chapter_context,
+        candidate_index_start=candidate_index_start,
+        score_cache=score_cache,
+        band_padding=config.local_band_padding,
+    )
+
+
+def _align_local_segment_with_padding(
+    *,
+    source_chapter: Chapter,
+    target_chapter: Chapter,
+    source_paragraphs: list[Paragraph],
+    target_paragraphs: list[Paragraph],
+    source_start: int,
+    source_end: int,
+    target_start: int,
+    target_end: int,
+    embedding_backend: EmbeddingBackend,
+    config: ParagraphAlignerConfig,
+    retrieval: dict[int, list[_RetrievalCandidate]],
+    chapter_context: _ChapterAlignmentContext,
+    candidate_index_start: int,
+    score_cache: dict[tuple[int, int, int, int], dict[str, float]],
+    band_padding: int,
+) -> list[AlignmentCandidate]:
     source_count = source_end - source_start
     target_count = target_end - target_start
     if source_count == 0 and target_count == 0:
@@ -263,6 +301,7 @@ def _align_local_segment(
                     global_target_end,
                     retrieval=retrieval,
                     config=config,
+                    band_padding=band_padding,
                 ):
                     continue
                 source_group = source_paragraphs[global_source_start:global_source_end]
@@ -291,6 +330,24 @@ def _align_local_segment(
                     move_scores[(next_i, next_j)] = score_components
 
     if dp[source_count][target_count] == inf:
+        if band_padding < config.relaxed_local_band_padding:
+            return _align_local_segment_with_padding(
+                source_chapter=source_chapter,
+                target_chapter=target_chapter,
+                source_paragraphs=source_paragraphs,
+                target_paragraphs=target_paragraphs,
+                source_start=source_start,
+                source_end=source_end,
+                target_start=target_start,
+                target_end=target_end,
+                embedding_backend=embedding_backend,
+                config=config,
+                retrieval=retrieval,
+                chapter_context=chapter_context,
+                candidate_index_start=candidate_index_start,
+                score_cache=score_cache,
+                band_padding=config.relaxed_local_band_padding,
+            )
         msg = (
             f"Could not align local paragraph band {source_chapter.id}:{source_start}-{source_end} "
             f"-> {target_chapter.id}:{target_start}-{target_end}"
@@ -507,12 +564,14 @@ def _group_matches_retrieval_band(
     *,
     retrieval: dict[int, list[_RetrievalCandidate]],
     config: ParagraphAlignerConfig,
+    band_padding: int | None = None,
 ) -> bool:
+    effective_padding = config.local_band_padding if band_padding is None else band_padding
     allowed_targets: set[int] = set()
     for source_index in range(source_start, source_end):
         for retrieval_candidate in retrieval.get(source_index, []):
-            left = max(0, retrieval_candidate.target_index - config.local_band_padding)
-            right = retrieval_candidate.target_index + config.local_band_padding
+            left = max(0, retrieval_candidate.target_index - effective_padding)
+            right = retrieval_candidate.target_index + effective_padding
             allowed_targets.update(range(left, right + 1))
     if not allowed_targets:
         return False
