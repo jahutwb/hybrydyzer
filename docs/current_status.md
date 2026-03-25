@@ -70,6 +70,9 @@ To jest ważne dla downstream, żeby:
 - Etap 1:
   - retrieval kandydatów po embeddingach akapitów
   - ograniczenie do pozycyjnego bandu
+  - domyślnie band jest już liczony automatycznie z geometrii rozdziału:
+    `max(min_retrieval_position_band, abs(source_paragraph_count - target_paragraph_count))`
+  - to znaczy, że anchor search nie porównuje akapitów daleko od przekątnej, jeśli nie ma jawnego override konfiguracyjnego
   - `top-k` kandydatów per source akapit
 - Etap 2:
   - wykrywanie stabilnych anchorów `1:1`

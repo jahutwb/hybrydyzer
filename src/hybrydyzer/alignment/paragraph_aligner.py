@@ -28,7 +28,8 @@ class ParagraphAlignerConfig:
     rare_lemma_weight: float = 0.03
     supported_moves: tuple[tuple[int, int], ...] = ((1, 1), (1, 2), (2, 1), (2, 2))
     lexical_scorer: LexicalCoverageScorer | None = None
-    retrieval_position_band: int = 6
+    retrieval_position_band: int | None = None
+    min_retrieval_position_band: int = 2
     retrieval_top_k: int = 4
     local_band_padding: int = 2
     anchor_min_score: float = 0.86
@@ -340,10 +341,11 @@ def _build_retrieval_candidates(
     retrieval: dict[int, list[_RetrievalCandidate]] = {}
     source_count = len(source_paragraphs)
     target_count = len(target_paragraphs)
+    retrieval_band = _effective_retrieval_position_band(source_count, target_count, config)
     for source_index, source_paragraph in enumerate(source_paragraphs):
         expected_target = _expected_target_index(source_index, source_count, target_count)
-        left = max(0, expected_target - config.retrieval_position_band)
-        right = min(target_count - 1, expected_target + config.retrieval_position_band)
+        left = max(0, expected_target - retrieval_band)
+        right = min(target_count - 1, expected_target + retrieval_band)
         ranked = sorted(
             (
                 (
@@ -367,6 +369,12 @@ def _build_retrieval_candidates(
             )
         ]
     return retrieval
+
+
+def _effective_retrieval_position_band(source_count: int, target_count: int, config: ParagraphAlignerConfig) -> int:
+    if config.retrieval_position_band is not None:
+        return max(0, config.retrieval_position_band)
+    return max(config.min_retrieval_position_band, abs(source_count - target_count))
 
 
 def _select_anchor_candidates(

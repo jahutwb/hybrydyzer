@@ -236,6 +236,44 @@ def test_align_chapter_paragraphs_uses_retrieval_band_instead_of_full_bruteforce
     assert len(backend.calls) < 60
 
 
+def test_align_chapter_paragraphs_auto_diagonal_band_skips_far_off_pairs() -> None:
+    source = _chapter(
+        "source-ch-004b",
+        4,
+        "Chapter 4B",
+        [_paragraph(f"s4b-p-{index:04d}", index, f"source auto {index}") for index in range(1, 5)],
+    )
+    target = _chapter(
+        "target-ch-004b",
+        4,
+        "Chapter 4B",
+        [_paragraph(f"t4b-p-{index:04d}", index, f"target auto {index}") for index in range(1, 7)],
+    )
+    scores: dict[tuple[str, str], float] = {}
+    for source_index in range(1, 5):
+        for target_index in range(1, 7):
+            score = 0.95 if abs((2 * source_index) - target_index) <= 1 else 0.10
+            scores[(f"source auto {source_index}", f"target auto {target_index}")] = score
+    scores[("source auto 1", "target auto 6")] = 0.999
+    backend = FakeEmbeddingBackend(scores)
+
+    artifact = align_chapter_paragraphs(
+        source,
+        target,
+        backend,
+        ParagraphAlignerConfig(
+            retrieval_position_band=None,
+            min_retrieval_position_band=1,
+            retrieval_top_k=2,
+            local_band_padding=1,
+        ),
+    )
+
+    assert len(artifact.candidates) == 4
+    assert ("source auto 1", "target auto 6") not in backend.calls
+    assert all(candidate.score_components["position_prior"] > 0.4 for candidate in artifact.candidates)
+
+
 def test_align_chapter_paragraphs_selects_stable_anchors_and_reports_them() -> None:
     source = _chapter(
         "source-ch-005",
