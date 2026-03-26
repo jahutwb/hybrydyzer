@@ -9,6 +9,24 @@ Stan opisuje repo po wdrożeniu fundamentów ingest/preprocess/alignment dla pie
 
 Core ma nadal pozostać ogólny dla `source_lang -> target_lang`.
 
+## Stan na teraz
+
+Pełny alignment wspólnego korpusu Szwejka został wygenerowany.
+
+- wynikowy artifact:
+  - `/tmp/hybrydyzer_full_book_alignment/full_book_alignment.json`
+- rozmiar:
+  - `311M`
+- checkpointy per rozdział:
+  - `/tmp/hybrydyzer_full_book_alignment/work/alignment_checkpoints/`
+- końcowy stan runu:
+  - `29/29` rozdziałów
+  - paragraph + sentence + span + token
+  - `language_pair_profile = pl-cs`
+  - `book_profile = szwejk`
+
+To oznacza, że następny agent nie musi już domykać alignmentu. Może wejść bezpośrednio w etap hybrydyzacji, wykorzystując gotowy artifact.
+
 ## Co już działa
 
 ### Ingest i preprocess
@@ -248,98 +266,44 @@ To nie jest obecnie traktowane jako błąd wymagający natychmiastowej zmiany he
 - `src/hybrydyzer/alignment/span_descent.py`
 - `src/hybrydyzer/pipeline/paragraph_alignment_pipeline.py`
 
-## Co jeszcze blokuje pełny alignment całego tekstu
+## Wydajność i runner
 
-### 1. Stabilny full-run runner
+Pełny run alignmentu jest już domknięty, ale warto zachować wiedzę wykonawczą:
 
-Potrzebny jest jeden pewny runner, który:
+- runner:
+  - `scripts/run_paragraph_alignment_pipeline.py`
+- zapisuje:
+  - checkpointy per rozdział
+  - `alignment_progress.json`
+  - `lower_alignment_progress.json`
+  - opcjonalny sidecar profilujący
+- przy resume stabilniej działał z:
+  - żywym terminalem
+  - `stdbuf -oL -eL`
+  - i jednoczesnym `tee` do pliku debugowego
 
-- przetwarza wszystkie 29 wspólnych rozdziałów
-- zapisuje `AlignmentRunArtifact`
-- ma checkpointy per rozdział
-- nie wymaga ręcznego składania wyników z debug-runów
+Najważniejsze obserwacje wydajnościowe:
 
-### 2. Koszt pełnego przebiegu
+- realny bottleneck siedzi głównie w głębokim zejściu `sentence -> span -> token`, a nie w samym paragraph retrieval
+- `ThreadPoolExecutor` na niższych poziomach nadal nie wykorzystuje dobrze wielordzeniowego CPU
+- proces w praktyce często zachowuje się prawie jednowątkowo
+- potrzebne były poprawki cache/batchingu:
+  - cache pełnej analizy `Stanza` po `(lang, text)`
+  - cache lematów per `(lang, text)`
+  - prewarm analysis chapter-level
+  - prewarm token-surface embeddings
+  - naprawa `prepare_texts()` dla backendu `e5`, tak żeby rzeczywiście grzało cache pod prefiksami `query:` / `passage:`
 
-Logika działa, ale pełny przebieg jest kosztowny przez:
-
-- `Stanza`
-- embeddingi
-- gęste scorowanie spanów
-
-Przed pełnym runem warto dopiąć:
-
-- checkpointy per rozdział
-- ewentualny cache embeddingów per kandydat/rozdział
-- ostrożne ograniczenie eksplozji kandydatów spanowych, ale bez psucia jakości
-
-Do repo został dołożony sidecar profilujący alignment:
-
-- `src/hybrydyzer/models/alignment_profiling.py`
-- `src/hybrydyzer/alignment/profiling.py`
-- `scripts/run_paragraph_alignment_pipeline.py --profiling-json ...`
-
-Sidecar liczy osobno:
-
-- `paragraph_alignment_seconds`
-- `sentence_alignment_seconds`
-- `span_alignment_seconds`
-- `token_alignment_seconds`
-- liczbę kandydatów i par scorowanych na poziomach `sentence / span / token`
-
-Ma to służyć do estymacji pełnego runu po przetworzeniu krótkiego wycinka, bez mieszania tych danych do głównego alignment artifactu.
-
-Dodatkowo pipeline paragraph alignmentu ma teraz `lower_alignment_workers`, a CLI:
-
-- `scripts/run_paragraph_alignment_pipeline.py --lower-alignment-workers N`
-
-To równolegli poziomy `sentence/span/token` per paragraph candidate po zakończeniu paragraph alignmentu. Nie zmienia semantyki alignmentu; ma tylko lepiej wykorzystać wielordzeniowy CPU przy jednej współdzielonej karcie GPU.
-
-Ważna obserwacja wykonawcza z realnego full runu:
-
-- obecny bottleneck nie siedzi głównie w `token`
-- `ThreadPoolExecutor` na niższych poziomach nie daje jeszcze dobrego wykorzystania wielu rdzeni
-- w praktyce proces potrafi wyglądać prawie jednowątkowo, jeśli akurat dominuje paragraph-level lub Pythonowe pętle scorujące
-
-Żeby ograniczyć zbędną pracę, zostały już dodane pierwsze poprawki cache/batchingu:
-
-- `StanzaAnalysisBackend.prepare_texts(lang, texts)` potrafi pregrzać analizę dla wielu tekstów i wkłada wynik do cache po `(lang, text)`
-- `StanzaLemmatizerBackend.prepare_texts(...)` przekazuje ten prewarm dalej
-- `LexicalCoverageScorer` ma teraz własny cache lematów per `(lang, text)` i nie powinien lematyzować tego samego tekstu wielokrotnie
-- alignery `paragraph` i `sentence` przy budowaniu `source_lemmas/target_lemmas` korzystają już z tego cache, a nie wołają lematyzacji za każdym razem od zera
-- `token_aligner` batchowo prewarms embeddingi dla wszystkich token surfaces w danym spanie, zamiast liczyć pierwszy raz każdą powierzchnię w pętli `token x token`
-- pipeline prewarms chapter-level zasoby językowe dla tekstów akapitów i zdań przed wejściem w właściwy alignment rozdziału
-
-To nie rozwiązuje jeszcze całego problemu przepustowości, ale ogranicza dwa ewidentne źródła marnowania czasu:
-
-- powtórne `Stanza` dla tych samych tekstów
-- zbyt drobne, niebatchowane pierwsze wywołania embeddingów dla tokenów
-
-Runner zapisuje też teraz postęp wewnątrz rozdziału do:
-
-- `work_dir/lower_alignment_progress.json`
-
-oraz nadpisuje częściowy checkpoint chaptera po każdym domkniętym `paragraph -> sentence/span/token` bloku. To ma zapobiegać sytuacji, w której długi rozdział znika bez żadnego śladu po abortcie albo awarii procesu.
-
-### 3. Przegląd kilku trudniejszych przypadków
-
-Przed pełnym runem dobrze jeszcze obejrzeć ręcznie:
-
-- idiomy
-- dialogi
-- zdania rozbijane `1:2`
-- zdania łączone `2:1`
-- końcówkę wspólnego korpusu `29:393 -> 29:314`
+To poprawiło stabilność i ograniczyło część zbędnej pracy, ale nie zamknęło jeszcze tematu optymalizacji wielordzeniowej. Jeśli kiedyś będzie potrzebny kolejny pełny rerun alignmentu, najbardziej obiecujący kierunek dalszej optymalizacji to process-based parallelism niższych poziomów, a nie kolejne lekkie poprawki threadów.
 
 ## Rekomendowany następny krok
 
-Następny agent powinien zrobić w tej kolejności:
+Następny agent powinien wejść bezpośrednio w hybrydyzację:
 
-1. dołożyć stabilny runner full-text alignmentu z checkpointami per rozdział
-2. odpalić profilowanie na krótkim wycinku i policzyć realne tempo etapów
-3. dopiero potem wygenerować pełny `AlignmentRunArtifact` dla wspólnego korpusu Szwejka
-4. obejrzeć kilka rozdziałów ręcznie
-5. dopiero potem decydować, czy trzeba ruszać heurystyki idiomów lub koszty pełnego runu
+1. potraktować `full_book_alignment.json` jako wejściowy artifact alignmentu
+2. zbudować kontrakt i pierwszy runner planu hybrydyzacji na osi source
+3. wykorzystać istniejące `score_components`, `source_surface_text`, `target_surface_text`, `source_lemmas`, `target_lemmas`
+4. nie wracać już do domykania alignmentu, chyba że wyjdzie konkretny błąd jakościowy w downstream
 
 ## Krótkie ostrzeżenia dla kolejnego agenta
 
