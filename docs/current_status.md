@@ -192,6 +192,46 @@ Ważne:
   - bare token `podpalił -> nezapálil` ma być karany jako konflikt polaryzacji
   - bonus negacji należy się dopiero spanom po stronie source, które rzeczywiście zawierają `nie`
 
+### Hybrydyzacja
+
+Został wdrożony pierwszy kontrakt i minimalny runner `hybridization_plan`.
+
+- nowy model Pydantic:
+  - `src/hybrydyzer/models/hybridization.py`
+- nowy runner:
+  - `src/hybrydyzer/hybridization/runner.py`
+- runner przyjmuje jako wejście `AlignmentRunArtifact`
+- runner utrzymuje oś odniesienia po stronie `source`
+- runner wyprowadza `G(x)` z pierwotnej funkcji chwilowej `g(x)` dla krzywej `piecewise_linear`
+- runner zapisuje:
+  - `curve_trace`
+  - `unit_decisions`
+  - `selected_candidates`
+  - puste, ale jawne:
+    - `intro_annotations`
+    - `lemma_index`
+
+Zakres pierwszego etapu jest celowo wąski:
+
+- runner pracuje obecnie na top-level candidate'ach poziomu `paragraph` z `chapter_alignments`
+- pokrycie `CoveredSource` liczy jako pokrycie pozycji po stronie `source`, nie długość tekstu wynikowego
+- `free` i `budget` są już rozdzielone wykonawczo
+- kandydat `budget` jest przyjmowany tylko wtedy, gdy zmniejsza bieżący `error(x)`
+- stan `FamiliarTargetLemmas` jest aktualizowany po każdym przyjętym kandydacie
+
+Aktualne ograniczenia pierwszego etapu:
+
+- runner nie konsumuje jeszcze głębszych kandydatów `sentence -> span -> token`
+- `free` działa obecnie w wersji stricte `all target lemmas familiar`, bez jeszcze pełnej polityki `familiarity_ratio`
+- `intro_annotations` i `lemma_index` nie są jeszcze materializowane z wybranych kandydatów
+- nie ma jeszcze loadera configu hybrydyzacji pod `config/hybridization_config.yaml`; runner przyjmuje jawny obiekt konfiguracyjny
+
+To jest jednak już realny punkt wejścia do kolejnego etapu:
+
+- można uruchamiać planowanie hybrydyzacji na gotowym artifactcie alignmentu
+- można testować zachowanie `H(x)` względem `G(x)` na osi `source`
+- można dalej rozszerzać runner o zejście do kandydatów spanowych i tokenowych bez zmiany nazewnictwa core
+
 ## Najważniejsze decyzje merytoryczne
 
 1. Oś odniesienia pozostaje po stronie source.
@@ -266,6 +306,14 @@ To nie jest obecnie traktowane jako błąd wymagający natychmiastowej zmiany he
 - `src/hybrydyzer/alignment/span_descent.py`
 - `src/hybrydyzer/pipeline/paragraph_alignment_pipeline.py`
 
+### Hybrydyzacja
+
+- `src/hybrydyzer/models/hybridization.py`
+- `src/hybrydyzer/hybridization/runner.py`
+- `schemas/hybridization_plan.schema.json`
+- `examples/minimal_hybridization_plan.json`
+- `tests/unit/test_hybridization_runner.py`
+
 ## Wydajność i runner
 
 Pełny run alignmentu jest już domknięty, ale warto zachować wiedzę wykonawczą:
@@ -298,12 +346,14 @@ To poprawiło stabilność i ograniczyło część zbędnej pracy, ale nie zamkn
 
 ## Rekomendowany następny krok
 
-Następny agent powinien wejść bezpośrednio w hybrydyzację:
+Następny agent powinien kontynuować hybrydyzację, już na bazie wdrożonego pierwszego kontraktu:
 
 1. potraktować `full_book_alignment.json` jako wejściowy artifact alignmentu
-2. zbudować kontrakt i pierwszy runner planu hybrydyzacji na osi source
-3. wykorzystać istniejące `score_components`, `source_surface_text`, `target_surface_text`, `source_lemmas`, `target_lemmas`
-4. nie wracać już do domykania alignmentu, chyba że wyjdzie konkretny błąd jakościowy w downstream
+2. rozszerzyć runner z top-level `paragraph` na kandydatów głębszych `sentence / span / token`
+3. oprzeć selekcję `free` na właściwym `familiarity_ratio`, a nie tylko na trybie `all familiar`
+4. zacząć materializować `intro_annotations` i `lemma_index` z wybranych kandydatów
+5. podłączyć loader dla `config/hybridization_config.yaml`
+6. nie wracać już do domykania alignmentu, chyba że wyjdzie konkretny błąd jakościowy w downstream
 
 ## Krótkie ostrzeżenia dla kolejnego agenta
 

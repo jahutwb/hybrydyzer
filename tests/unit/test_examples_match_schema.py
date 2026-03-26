@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from hybrydyzer.models.hybridization import HybridizationPlan
 from hybrydyzer.models.ingest import ParsedCorpusSnapshot, SourceManifest
 from hybrydyzer.paths import SCHEMAS_DIR
 
@@ -14,6 +15,7 @@ def test_ingest_schema_files_match_model_roots() -> None:
     schema_pairs = [
         ("source_manifest.schema.json", SourceManifest),
         ("parsed_corpus_snapshot.schema.json", ParsedCorpusSnapshot),
+        ("hybridization_plan.schema.json", HybridizationPlan),
     ]
 
     for schema_name, model in schema_pairs:
