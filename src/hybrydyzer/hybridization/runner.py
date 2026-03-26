@@ -1,10 +1,11 @@
-"""Minimal hybridization runner operating on the source-axis alignment artifact."""
+"""Hybridization runner operating on paragraph source-axis units."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
-from hybrydyzer.models.alignment import AlignmentCandidate, AlignmentRunArtifact
+from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentCandidate, AlignmentRunArtifact
 from hybrydyzer.models.hybridization import (
     CurveTracePoint,
     HybridizationPlan,
@@ -16,13 +17,27 @@ from hybrydyzer.models.hybridization import (
 
 
 @dataclass(frozen=True)
-class _ExecutionUnit:
+class _UnitCandidate:
     unit_id: str
     source_unit_ids: list[str]
     parent_unit_id: str
     candidate: AlignmentCandidate
-    source_length: int
+    absolute_start: int
+    absolute_end: int
     covered_positions: list[str]
+
+    @property
+    def source_length(self) -> int:
+        return max(self.absolute_end - self.absolute_start, 1)
+
+
+@dataclass(frozen=True)
+class _ExecutionUnit:
+    unit_id: str
+    source_unit_ids: list[str]
+    parent_unit_id: str
+    source_length: int
+    candidates: list[_UnitCandidate]
 
 
 def build_hybridization_plan(
@@ -53,50 +68,60 @@ def build_hybridization_plan(
         H_before = len(covered_source) / total_source_measure
         error_before = abs(H_before - G_target)
 
+        eligible_candidates = [
+            candidate for candidate in unit.candidates if _candidate_is_eligible(candidate.candidate, config=config)
+        ]
+
+        free_selected = _select_free_candidates(
+            eligible_candidates,
+            covered_source=covered_source,
+            familiar=familiar,
+            config=config,
+        )
         free_candidate_ids: list[str] = []
         budget_candidate_ids: list[str] = []
         accepted_ids: list[str] = []
 
-        if _candidate_is_eligible(unit.candidate, config=config):
-            candidate_lemmas = _normalize_lemmas(unit.candidate.target_lemmas)
-            marginal_gain = _marginal_gain(covered_source, unit.covered_positions)
-            if marginal_gain > 0 and _candidate_is_free(candidate_lemmas, familiar, config=config):
-                selected_candidates.append(
-                    _select_candidate(
-                        unit,
-                        selection_mode="free",
-                        application_order=application_order,
-                        familiar=familiar,
-                    )
+        for candidate in free_selected:
+            selected_candidates.append(
+                _select_candidate(
+                    candidate,
+                    selection_mode="free",
+                    application_order=application_order,
+                    familiar=familiar,
                 )
-                application_order += 1
-                accepted_ids.append(unit.candidate.candidate_id)
-                free_candidate_ids.append(unit.candidate.candidate_id)
-                covered_source.update(unit.covered_positions)
-                familiar.update(candidate_lemmas)
+            )
+            application_order += 1
+            free_candidate_ids.append(candidate.candidate.candidate_id)
+            accepted_ids.append(candidate.candidate.candidate_id)
+            covered_source.update(candidate.covered_positions)
+            familiar.update(_normalize_lemmas(candidate.candidate.target_lemmas))
 
         H_after_free = len(covered_source) / total_source_measure
-        if not free_candidate_ids or H_after_free <= G_target:
-            candidate_error_after = abs((len(covered_source | set(unit.covered_positions)) / total_source_measure) - G_target)
-            if (
-                _candidate_is_eligible(unit.candidate, config=config)
-                and unit.candidate.candidate_id not in accepted_ids
-                and _marginal_gain(covered_source, unit.covered_positions) > 0
-                and candidate_error_after < abs(H_after_free - G_target)
-            ):
+        if H_after_free <= G_target:
+            while True:
+                best_candidate = _select_best_budget_candidate(
+                    eligible_candidates,
+                    already_selected_ids=set(accepted_ids),
+                    covered_source=covered_source,
+                    G_target=G_target,
+                    total_source_measure=total_source_measure,
+                )
+                if best_candidate is None:
+                    break
                 selected_candidates.append(
                     _select_candidate(
-                        unit,
+                        best_candidate,
                         selection_mode="budget",
                         application_order=application_order,
                         familiar=familiar,
                     )
                 )
                 application_order += 1
-                accepted_ids.append(unit.candidate.candidate_id)
-                budget_candidate_ids.append(unit.candidate.candidate_id)
-                covered_source.update(unit.covered_positions)
-                familiar.update(_normalize_lemmas(unit.candidate.target_lemmas))
+                budget_candidate_ids.append(best_candidate.candidate.candidate_id)
+                accepted_ids.append(best_candidate.candidate.candidate_id)
+                covered_source.update(best_candidate.covered_positions)
+                familiar.update(_normalize_lemmas(best_candidate.candidate.target_lemmas))
 
         H_after = len(covered_source) / total_source_measure
         error_after = abs(H_after - G_target)
@@ -130,7 +155,7 @@ def build_hybridization_plan(
     return HybridizationPlan(
         metadata={
             "alignment_artifact_id": alignment_artifact.artifact_id,
-            "selection_stage": "initial_paragraph_hybridization",
+            "selection_stage": "paragraph_unit_hybridization",
         },
         source_lang=alignment_artifact.source_lang,
         target_lang=alignment_artifact.target_lang,
@@ -146,23 +171,61 @@ def _extract_execution_units(alignment_artifact: AlignmentRunArtifact) -> list[_
     execution_units: list[_ExecutionUnit] = []
     for chapter_alignment in alignment_artifact.chapter_alignments:
         for candidate in chapter_alignment.candidates:
-            execution_unit_id = _build_execution_unit_id(candidate.source_unit_ids)
-            covered_positions = [
-                f"{execution_unit_id}:{position}"
-                for position in range(candidate.source_span.char_start, candidate.source_span.char_end)
-            ]
+            unit_id = _build_execution_unit_id(candidate.source_unit_ids)
+            unit_length = max(candidate.source_span.char_end - candidate.source_span.char_start, 1)
+            unit_candidates = _flatten_candidate_tree(
+                candidate,
+                unit_id=unit_id,
+                parent_unit_id=chapter_alignment.source_parent_unit_id,
+                absolute_offset=0,
+            )
             execution_units.append(
                 _ExecutionUnit(
-                    unit_id=execution_unit_id,
+                    unit_id=unit_id,
                     source_unit_ids=list(candidate.source_unit_ids),
                     parent_unit_id=chapter_alignment.source_parent_unit_id,
-                    candidate=candidate,
-                    source_length=max(candidate.source_span.char_end - candidate.source_span.char_start, 1),
-                    covered_positions=covered_positions,
+                    source_length=unit_length,
+                    candidates=unit_candidates,
                 )
             )
     execution_units.sort(key=lambda unit: unit.source_unit_ids)
     return execution_units
+
+
+def _flatten_candidate_tree(
+    candidate: AlignmentCandidate,
+    *,
+    unit_id: str,
+    parent_unit_id: str,
+    absolute_offset: int,
+) -> list[_UnitCandidate]:
+    absolute_start = absolute_offset + candidate.source_span.char_start
+    absolute_end = absolute_offset + candidate.source_span.char_end
+    unit_candidate = _UnitCandidate(
+        unit_id=unit_id,
+        source_unit_ids=list(candidate.source_unit_ids),
+        parent_unit_id=parent_unit_id,
+        candidate=candidate,
+        absolute_start=absolute_start,
+        absolute_end=absolute_end,
+        covered_positions=[
+            f"{unit_id}:{position}" for position in range(absolute_start, max(absolute_end, absolute_start + 1))
+        ],
+    )
+    flattened = [unit_candidate]
+    child_artifact = candidate.child_alignment_artifact
+    if child_artifact is None:
+        return flattened
+    for child_candidate in child_artifact.candidates:
+        flattened.extend(
+            _flatten_candidate_tree(
+                child_candidate,
+                unit_id=unit_id,
+                parent_unit_id=parent_unit_id,
+                absolute_offset=absolute_start,
+            )
+        )
+    return flattened
 
 
 def _build_execution_unit_id(source_unit_ids: list[str]) -> str:
@@ -174,13 +237,77 @@ def _build_execution_unit_id(source_unit_ids: list[str]) -> str:
     return "__group__" + "__".join(source_unit_ids)
 
 
-def _candidate_is_eligible(
-    candidate: AlignmentCandidate,
-    *,
-    config: HybridizationRunnerConfig,
-) -> bool:
+def _candidate_is_eligible(candidate: AlignmentCandidate, *, config: HybridizationRunnerConfig) -> bool:
     threshold = config.min_alignment_confidence[candidate.candidate_type]
     return candidate.alignment_confidence >= threshold
+
+
+def _select_free_candidates(
+    candidates: list[_UnitCandidate],
+    *,
+    covered_source: set[str],
+    familiar: set[str],
+    config: HybridizationRunnerConfig,
+) -> list[_UnitCandidate]:
+    free_pool = [
+        candidate
+        for candidate in candidates
+        if _marginal_gain(covered_source, candidate.covered_positions) > 0
+        and _candidate_is_free(_normalize_lemmas(candidate.candidate.target_lemmas), familiar, config=config)
+    ]
+    free_pool.sort(
+        key=lambda candidate: (
+            candidate.absolute_start,
+            -candidate.source_length,
+            -candidate.candidate.alignment_confidence,
+            candidate.candidate.candidate_id,
+        )
+    )
+
+    accepted: list[_UnitCandidate] = []
+    accepted_positions: set[str] = set(covered_source)
+    for candidate in free_pool:
+        candidate_set = set(candidate.covered_positions)
+        if not candidate_set.isdisjoint(accepted_positions):
+            continue
+        accepted.append(candidate)
+        accepted_positions.update(candidate_set)
+    return accepted
+
+
+def _select_best_budget_candidate(
+    candidates: list[_UnitCandidate],
+    *,
+    already_selected_ids: set[str],
+    covered_source: set[str],
+    G_target: float,
+    total_source_measure: int,
+) -> _UnitCandidate | None:
+    best: _UnitCandidate | None = None
+    best_key: tuple[float, float, int, int, str] | None = None
+    current_h = len(covered_source) / total_source_measure
+    current_error = abs(current_h - G_target)
+    for candidate in candidates:
+        if candidate.candidate.candidate_id in already_selected_ids:
+            continue
+        marginal_gain = _marginal_gain(covered_source, candidate.covered_positions)
+        if marginal_gain <= 0:
+            continue
+        candidate_h = (len(covered_source) + marginal_gain) / total_source_measure
+        candidate_error = abs(candidate_h - G_target)
+        if candidate_error >= current_error:
+            continue
+        key = (
+            current_error - candidate_error,
+            candidate.candidate.alignment_confidence,
+            marginal_gain,
+            -candidate.absolute_start,
+            candidate.candidate.candidate_id,
+        )
+        if best_key is None or key > best_key:
+            best_key = key
+            best = candidate
+    return best
 
 
 def _candidate_is_free(
@@ -214,30 +341,30 @@ def _normalize_lemmas(lemmas: list[str]) -> list[str]:
 
 
 def _select_candidate(
-    unit: _ExecutionUnit,
+    candidate: _UnitCandidate,
     *,
-    selection_mode: str,
+    selection_mode: Literal["free", "budget"],
     application_order: int,
     familiar: set[str],
 ) -> SelectedCandidate:
-    target_lemmas = _normalize_lemmas(unit.candidate.target_lemmas)
+    target_lemmas = _normalize_lemmas(candidate.candidate.target_lemmas)
     new_target_lemmas = [lemma for lemma in target_lemmas if lemma not in familiar]
     return SelectedCandidate(
-        candidate_id=unit.candidate.candidate_id,
-        source_unit_id=unit.unit_id,
-        source_unit_ids=list(unit.source_unit_ids),
-        parent_unit_id=unit.parent_unit_id,
-        candidate_type=unit.candidate.candidate_type,
-        selection_mode=selection_mode,  # type: ignore[arg-type]
+        candidate_id=candidate.candidate.candidate_id,
+        source_unit_id=candidate.unit_id,
+        source_unit_ids=list(candidate.source_unit_ids),
+        parent_unit_id=candidate.parent_unit_id,
+        candidate_type=candidate.candidate.candidate_type,
+        selection_mode=selection_mode,
         application_order=application_order,
         source_span=PlanSourceSpan(
-            start_char=unit.candidate.source_span.char_start,
-            end_char=unit.candidate.source_span.char_end,
-            surface=unit.candidate.source_surface_text,
+            start_char=candidate.absolute_start,
+            end_char=candidate.absolute_end,
+            surface=candidate.candidate.source_surface_text,
         ),
-        covered_source_positions=list(unit.covered_positions),
-        target_surface_text=unit.candidate.target_surface_text,
+        covered_source_positions=list(candidate.covered_positions),
+        target_surface_text=candidate.candidate.target_surface_text,
         target_lemmas=target_lemmas,
-        alignment_confidence=unit.candidate.alignment_confidence,
+        alignment_confidence=candidate.candidate.alignment_confidence,
         new_target_lemmas=new_target_lemmas,
     )

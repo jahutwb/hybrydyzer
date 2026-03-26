@@ -213,16 +213,23 @@ Został wdrożony pierwszy kontrakt i minimalny runner `hybridization_plan`.
 
 Zakres pierwszego etapu jest celowo wąski:
 
-- runner pracuje obecnie na top-level candidate'ach poziomu `paragraph` z `chapter_alignments`
+- jednostką wykonawczą pozostaje `paragraph` po stronie `source`
+- dla danego paragrafu runner bierze już pod uwagę pełną pulę kandydatów z jego lokalnego drzewa:
+  - `paragraph`
+  - `sentence`
+  - `span`
+  - `token`
+- kandydaci potomni są rzutowani na oś paragrafu źródłowego przez akumulację offsetów `source_span`
 - pokrycie `CoveredSource` liczy jako pokrycie pozycji po stronie `source`, nie długość tekstu wynikowego
 - `free` i `budget` są już rozdzielone wykonawczo
+- `budget` działa iteracyjnie wewnątrz jednostki i po każdym kroku przelicza stan względem `G(x)`
 - kandydat `budget` jest przyjmowany tylko wtedy, gdy zmniejsza bieżący `error(x)`
 - stan `FamiliarTargetLemmas` jest aktualizowany po każdym przyjętym kandydacie
 
 Aktualne ograniczenia pierwszego etapu:
 
-- runner nie konsumuje jeszcze głębszych kandydatów `sentence -> span -> token`
 - `free` działa obecnie w wersji stricte `all target lemmas familiar`, bez jeszcze pełnej polityki `familiarity_ratio`
+- unia gratisów jest już deterministyczna, ale przypadki częściowych overlapów są na razie tylko rozstrzygane wykonawczo, bez osobnej diagnostyki planu
 - `intro_annotations` i `lemma_index` nie są jeszcze materializowane z wybranych kandydatów
 - nie ma jeszcze loadera configu hybrydyzacji pod `config/hybridization_config.yaml`; runner przyjmuje jawny obiekt konfiguracyjny
 
@@ -349,8 +356,8 @@ To poprawiło stabilność i ograniczyło część zbędnej pracy, ale nie zamkn
 Następny agent powinien kontynuować hybrydyzację, już na bazie wdrożonego pierwszego kontraktu:
 
 1. potraktować `full_book_alignment.json` jako wejściowy artifact alignmentu
-2. rozszerzyć runner z top-level `paragraph` na kandydatów głębszych `sentence / span / token`
-3. oprzeć selekcję `free` na właściwym `familiarity_ratio`, a nie tylko na trybie `all familiar`
+2. oprzeć selekcję `free` na właściwym `familiarity_ratio`, a nie tylko na trybie `all familiar`
+3. dodać jawne diagnostyki overlapów i deterministycznej unii gratisów do planu
 4. zacząć materializować `intro_annotations` i `lemma_index` z wybranych kandydatów
 5. podłączyć loader dla `config/hybridization_config.yaml`
 6. nie wracać już do domykania alignmentu, chyba że wyjdzie konkretny błąd jakościowy w downstream
