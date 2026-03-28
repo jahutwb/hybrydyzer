@@ -129,8 +129,7 @@
           },
           "alignment_confidence": {
             "type": "number",
-            "minimum": 0,
-            "maximum": 1
+            "minimum": 0
           },
           "new_target_lemmas": {
             "type": "array",

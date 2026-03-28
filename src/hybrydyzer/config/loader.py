@@ -5,6 +5,8 @@ from typing import Any
 
 import yaml
 
+from hybrydyzer.models.hybridization import HybridizationConfig
+
 
 def load_yaml(path: Path) -> dict[str, Any]:
     """Load a YAML file as a plain dictionary."""
@@ -16,3 +18,9 @@ def load_yaml(path: Path) -> dict[str, Any]:
         raise ValueError(msg)
     return data
 
+
+def load_hybridization_config(path: Path) -> HybridizationConfig:
+    """Load a hybridization YAML config into a validated runtime model."""
+
+    payload = load_yaml(path)
+    return HybridizationConfig.model_validate(payload)

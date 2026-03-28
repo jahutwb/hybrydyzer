@@ -11,8 +11,13 @@ from hybrydyzer.models.alignment import (
 )
 from hybrydyzer.models.hybridization import (
     HybridizationPlan,
+    HybridizationBudgetRankingConfig,
+    HybridizationBudgetScoreComponent,
     HybridizationRunnerConfig,
+    LinearInstantCurve,
     PiecewiseLinearInstantCurve,
+    PowerInstantCurve,
+    SigmoidInstantCurve,
 )
 from hybrydyzer.paths import EXAMPLES_DIR
 
@@ -84,6 +89,41 @@ def test_minimal_hybridization_plan_example_loads_into_model() -> None:
     assert model.source_lang == "pl"
     assert model.selected_candidates[0].selection_mode == "budget"
     assert model.unit_decisions[0].selected_candidate_ids == ["cand_intro_001"]
+
+
+def test_linear_curve_cumulative_matches_analytic_example() -> None:
+    curve = LinearInstantCurve(start=0.0, end=1.0)
+
+    assert curve.evaluate(1.0) == 1.0
+    assert curve.cumulative(1.0) == 0.5
+    assert curve.cumulative(0.5) == 0.125
+
+
+def test_power_curve_cumulative_matches_analytic_example() -> None:
+    curve = PowerInstantCurve(exponent=2.0, scale=1.0, offset=0.0)
+
+    assert curve.evaluate(1.0) == 1.0
+    assert curve.cumulative(1.0) == 1.0 / 3.0
+    assert curve.cumulative(0.5) == 0.5**3 / 3.0
+
+
+def test_sigmoid_curve_cumulative_is_analytic_and_monotone() -> None:
+    curve = SigmoidInstantCurve(floor=0.0, ceiling=1.0, midpoint=0.5, steepness=8.0)
+
+    assert 0.0 < curve.evaluate(0.0) < curve.evaluate(0.5) < curve.evaluate(1.0) < 1.0
+    assert 0.0 < curve.cumulative(0.25) < curve.cumulative(0.5) < curve.cumulative(1.0) < 1.0
+
+
+def test_piecewise_linear_curve_cumulative_is_raw_area_not_normalized() -> None:
+    curve = PiecewiseLinearInstantCurve(
+        points=[
+            (0.0, 0.0),
+            (1.0, 1.0),
+        ]
+    )
+
+    assert curve.evaluate(1.0) == 1.0
+    assert curve.cumulative(1.0) == 0.5
 
 
 def test_build_hybridization_plan_selects_budget_then_free_candidates() -> None:
@@ -265,10 +305,8 @@ def test_build_hybridization_plan_considers_nested_candidates_within_paragraph_u
     config = HybridizationRunnerConfig(
         instant_curve=PiecewiseLinearInstantCurve(
             points=[
-                (0.0, 1.0),
-                (0.5, 1.0),
-                (0.5001, 4.0),
-                (1.0, 4.0),
+                (0.0, 0.38),
+                (1.0, 0.38),
             ]
         ),
         min_alignment_confidence={
@@ -293,3 +331,105 @@ def test_build_hybridization_plan_considers_nested_candidates_within_paragraph_u
         "source-p-0001",
         "source-p-0001",
     ]
+
+
+def test_build_hybridization_plan_uses_configured_budget_ranking_policy() -> None:
+    span_candidate_a = _candidate(
+        candidate_id="cand_a",
+        candidate_type="span",
+        source_unit_ids=["source-p-0001-s-0001-sp-0001"],
+        target_unit_ids=["target-p-0001-s-0001-sp-0001"],
+        source_surface_text="abcdefghij",
+        target_surface_text="ABCDEFGHIJ",
+        target_lemmas=["span_a"],
+        source_span=(0, 10),
+        confidence=0.75,
+    )
+    span_candidate_b = _candidate(
+        candidate_id="cand_z",
+        candidate_type="span",
+        source_unit_ids=["source-p-0001-s-0001-sp-0002"],
+        target_unit_ids=["target-p-0001-s-0001-sp-0002"],
+        source_surface_text="abcdefghij",
+        target_surface_text="ABCDEFGHIJ",
+        target_lemmas=["span_b"],
+        source_span=(0, 10),
+        confidence=0.95,
+    )
+    paragraph_candidate = _candidate(
+        candidate_id="cand_paragraph_full",
+        candidate_type="paragraph",
+        source_unit_ids=["source-p-0001"],
+        target_unit_ids=["target-p-0001"],
+        source_surface_text="abcdefghijklmnopqrst",
+        target_surface_text="ABCDEFGHIJKLMNOPQRST",
+        target_lemmas=["paragraph"],
+        source_span=(0, 20),
+        confidence=0.65,
+        child_alignment_artifact=AlignmentArtifact(
+            artifact_id="span-artifact",
+            source_lang="pl",
+            target_lang="cs",
+            alignment_level="span",
+            source_parent_unit_id="source-p-0001",
+            target_parent_unit_id="target-p-0001",
+            candidates=[span_candidate_a, span_candidate_b],
+        ),
+    )
+    second_paragraph = _paragraph_candidate(
+        candidate_id="cand_paragraph_2",
+        source_unit_id="source-p-0002",
+        target_unit_id="target-p-0002",
+        source_surface_text="uvwxyzabcdefghijklmn",
+        target_surface_text="UVWXYZABCDEFGHIJKLMN",
+        target_lemmas=["rest"],
+        confidence=0.91,
+    )
+    alignment = AlignmentRunArtifact(
+        artifact_id="fixture-ranking",
+        source_lang="pl",
+        target_lang="cs",
+        alignment_level="paragraph",
+        source_snapshot_id="source",
+        target_snapshot_id="target",
+        chapter_alignments=[
+            AlignmentArtifact(
+                artifact_id="chapter-001",
+                source_lang="pl",
+                target_lang="cs",
+                alignment_level="paragraph",
+                source_parent_unit_id="source-ch-001",
+                target_parent_unit_id="target-ch-001",
+                candidates=[paragraph_candidate, second_paragraph],
+            ),
+        ],
+    )
+    config = HybridizationRunnerConfig(
+        instant_curve=PiecewiseLinearInstantCurve(
+            points=[
+                (0.0, 1.0),
+                (1.0, 1.0),
+            ]
+        ),
+        min_alignment_confidence={
+            "paragraph": 0.7,
+            "sentence": 0.7,
+            "span": 0.7,
+            "token": 0.7,
+        },
+        require_all_lemmas_familiar_for_free=True,
+        budget_ranking=HybridizationBudgetRankingConfig(
+            mode="lexicographic",
+            score_components=[
+                HybridizationBudgetScoreComponent(name="error_improvement", weight=1.0),
+            ],
+            tie_breakers=[
+                "candidate_id_asc",
+                "higher_alignment_confidence",
+            ],
+        ),
+    )
+
+    plan = build_hybridization_plan(alignment, config=config)
+
+    assert plan.selected_candidates[0].candidate_id == "cand_a"

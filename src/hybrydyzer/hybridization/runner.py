@@ -7,6 +7,7 @@ from typing import Literal
 
 from hybrydyzer.models.alignment import AlignmentArtifact, AlignmentCandidate, AlignmentRunArtifact
 from hybrydyzer.models.hybridization import (
+    HybridizationBudgetRankingConfig,
     CurveTracePoint,
     HybridizationPlan,
     HybridizationRunnerConfig,
@@ -104,8 +105,10 @@ def build_hybridization_plan(
                     eligible_candidates,
                     already_selected_ids=set(accepted_ids),
                     covered_source=covered_source,
+                    familiar=familiar,
                     G_target=G_target,
                     total_source_measure=total_source_measure,
+                    config=config,
                 )
                 if best_candidate is None:
                     break
@@ -280,13 +283,16 @@ def _select_best_budget_candidate(
     *,
     already_selected_ids: set[str],
     covered_source: set[str],
+    familiar: set[str],
     G_target: float,
     total_source_measure: int,
+    config: HybridizationRunnerConfig,
 ) -> _UnitCandidate | None:
     best: _UnitCandidate | None = None
-    best_key: tuple[float, float, int, int, str] | None = None
+    best_key: tuple[float, ...] | None = None
     current_h = len(covered_source) / total_source_measure
     current_error = abs(current_h - G_target)
+    ranking_config = config.budget_ranking or _default_budget_ranking_config()
     for candidate in candidates:
         if candidate.candidate.candidate_id in already_selected_ids:
             continue
@@ -297,12 +303,16 @@ def _select_best_budget_candidate(
         candidate_error = abs(candidate_h - G_target)
         if candidate_error >= current_error:
             continue
-        key = (
-            current_error - candidate_error,
-            candidate.candidate.alignment_confidence,
-            marginal_gain,
-            -candidate.absolute_start,
-            candidate.candidate.candidate_id,
+        metrics = _compute_budget_metrics(
+            candidate,
+            familiar=familiar,
+            error_improvement=current_error - candidate_error,
+            marginal_gain=marginal_gain,
+        )
+        key = _build_budget_ranking_key(
+            metrics,
+            candidate,
+            ranking_config=ranking_config,
         )
         if best_key is None or key > best_key:
             best_key = key
@@ -338,6 +348,84 @@ def _normalize_lemmas(lemmas: list[str]) -> list[str]:
         seen.add(stripped)
         normalized.append(stripped)
     return normalized
+
+
+def _default_budget_ranking_config() -> HybridizationBudgetRankingConfig:
+    return HybridizationBudgetRankingConfig(
+        mode="weighted_sum",
+        score_components=[
+            {"name": "error_improvement", "weight": 0.55},
+            {"name": "alignment_confidence", "weight": 0.25},
+            {"name": "marginal_gain", "weight": 0.15},
+            {"name": "novelty_bonus", "weight": 0.05},
+        ],
+        tie_breakers=[
+            "higher_alignment_confidence",
+            "higher_marginal_gain",
+            "earlier_source_start",
+            "longer_source_span",
+            "candidate_id_asc",
+        ],
+    )
+
+
+def _compute_budget_metrics(
+    candidate: _UnitCandidate,
+    *,
+    familiar: set[str],
+    error_improvement: float,
+    marginal_gain: int,
+) -> dict[str, float]:
+    target_lemmas = _normalize_lemmas(candidate.candidate.target_lemmas)
+    new_target_lemmas = [lemma for lemma in target_lemmas if lemma not in familiar]
+    novelty_bonus = len(new_target_lemmas) / len(target_lemmas) if target_lemmas else 0.0
+    return {
+        "error_improvement": error_improvement,
+        "alignment_confidence": candidate.candidate.alignment_confidence,
+        "marginal_gain": float(marginal_gain),
+        "novelty_bonus": novelty_bonus,
+    }
+
+
+def _build_budget_ranking_key(
+    metrics: dict[str, float],
+    candidate: _UnitCandidate,
+    *,
+    ranking_config: HybridizationBudgetRankingConfig,
+) -> tuple[float, ...]:
+    if ranking_config.mode == "weighted_sum":
+        weighted_sum = sum(
+            metrics[component.name] * component.weight for component in ranking_config.score_components
+        )
+        return (weighted_sum, *_tie_breaker_values(candidate, metrics, ranking_config.tie_breakers))
+    lexical_values = [metrics[component.name] * component.weight for component in ranking_config.score_components]
+    return (*lexical_values, *_tie_breaker_values(candidate, metrics, ranking_config.tie_breakers))
+
+
+def _tie_breaker_values(
+    candidate: _UnitCandidate,
+    metrics: dict[str, float],
+    tie_breakers: list[str],
+) -> list[float]:
+    values: list[float] = []
+    for tie_breaker in tie_breakers:
+        if tie_breaker == "higher_alignment_confidence":
+            values.append(candidate.candidate.alignment_confidence)
+        elif tie_breaker == "higher_marginal_gain":
+            values.append(metrics["marginal_gain"])
+        elif tie_breaker == "higher_novelty_bonus":
+            values.append(metrics["novelty_bonus"])
+        elif tie_breaker == "earlier_source_start":
+            values.append(-float(candidate.absolute_start))
+        elif tie_breaker == "longer_source_span":
+            values.append(float(candidate.source_length))
+        elif tie_breaker == "candidate_id_asc":
+            values.extend([-float(ord(character)) for character in candidate.candidate.candidate_id])
+            values.append(0.0)
+        else:
+            msg = f"Unsupported budget tie breaker: {tie_breaker}"
+            raise ValueError(msg)
+    return values
 
 
 def _select_candidate(

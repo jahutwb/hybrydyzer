@@ -200,9 +200,24 @@ Został wdrożony pierwszy kontrakt i minimalny runner `hybridization_plan`.
   - `src/hybrydyzer/models/hybridization.py`
 - nowy runner:
   - `src/hybrydyzer/hybridization/runner.py`
+- nowy loader configu:
+  - `src/hybrydyzer/config/loader.py`
+- nowy skrypt wykonawczy:
+  - `scripts/run_hybridization.py`
+- domyślny config eksperymentu:
+  - `config/hybridization_config.yaml`
 - runner przyjmuje jako wejście `AlignmentRunArtifact`
 - runner utrzymuje oś odniesienia po stronie `source`
-- runner wyprowadza `G(x)` z pierwotnej funkcji chwilowej `g(x)` dla krzywej `piecewise_linear`
+- runner wyprowadza `G(x)` analitycznie z pierwotnej funkcji chwilowej `g(x)`
+- wspierane rodziny `g(x)`:
+  - `linear`
+  - `power`
+  - `sigmoid`
+  - `piecewise_linear`
+- polityka budżetowa jest już konfigurowalna przez YAML:
+  - `mode = weighted_sum` albo `lexicographic`
+  - jawna lista `score_components`
+  - jawne `tie_breakers`
 - runner zapisuje:
   - `curve_trace`
   - `unit_decisions`
@@ -231,13 +246,50 @@ Aktualne ograniczenia pierwszego etapu:
 - `free` działa obecnie w wersji stricte `all target lemmas familiar`, bez jeszcze pełnej polityki `familiarity_ratio`
 - unia gratisów jest już deterministyczna, ale przypadki częściowych overlapów są na razie tylko rozstrzygane wykonawczo, bez osobnej diagnostyki planu
 - `intro_annotations` i `lemma_index` nie są jeszcze materializowane z wybranych kandydatów
-- nie ma jeszcze loadera configu hybrydyzacji pod `config/hybridization_config.yaml`; runner przyjmuje jawny obiekt konfiguracyjny
+- skrypt wykonawczy ładuje już YAML config, ale model configu jest jeszcze celowo wąski względem pełnej specyfikacji i nie obejmuje jeszcze np. `familiarity_ratio` ani `future_target_exposure`
 
 To jest jednak już realny punkt wejścia do kolejnego etapu:
 
 - można uruchamiać planowanie hybrydyzacji na gotowym artifactcie alignmentu
 - można testować zachowanie `H(x)` względem `G(x)` na osi `source`
 - można dalej rozszerzać runner o zejście do kandydatów spanowych i tokenowych bez zmiany nazewnictwa core
+
+### Wynik pełnego runu hybrydyzacji
+
+Wykonano pełny run na:
+
+- input:
+  - `/tmp/hybrydyzer_full_book_alignment/full_book_alignment.json`
+- config:
+  - `config/hybridization_config.yaml`
+- output:
+  - `/tmp/hybrydyzer_hybridization_run/hybridization_plan.json`
+
+Podstawowe statystyki wygenerowanego planu:
+
+- `unit_decisions = 5167`
+- `selected_candidates = 11792`
+- `free_candidate_count = 9858`
+- `budget_candidate_count = 1934`
+- rozmiar planu:
+  - `103236836` bajtów
+- końcowy punkt krzywej:
+  - `x = 1.0`
+  - `g_local = 1.0`
+  - `G_target = 0.38750000000000007`
+  - `H_actual = 0.3875562269596293`
+  - `error = 5.62269596292575e-05`
+
+Ważna korekta semantyczna:
+
+- `g(x)` to chwilowa targetyzacja
+- `G(x)` to skumulowana targetyzacja, liczona jako całka z `g(x)`
+- `G(x)` nie jest już sztucznie normalizowane do `1.0`
+- dla tej konkretnej krzywej z `config/hybridization_config.yaml`:
+  - `g(1) = 1.0`
+  - `G(1) = 0.3875`
+
+To oznacza, że aktualny run jest już zgodny z właściwą interpretacją specyfikacji: system dopasowuje `H(x)` do rzeczywistej całki `G(x)`, a nie do sztucznie przeskalowanej wersji.
 
 ## Najważniejsze decyzje merytoryczne
 
@@ -317,6 +369,9 @@ To nie jest obecnie traktowane jako błąd wymagający natychmiastowej zmiany he
 
 - `src/hybrydyzer/models/hybridization.py`
 - `src/hybrydyzer/hybridization/runner.py`
+- `src/hybrydyzer/config/loader.py`
+- `scripts/run_hybridization.py`
+- `config/hybridization_config.yaml`
 - `schemas/hybridization_plan.schema.json`
 - `examples/minimal_hybridization_plan.json`
 - `tests/unit/test_hybridization_runner.py`
@@ -357,10 +412,11 @@ Następny agent powinien kontynuować hybrydyzację, już na bazie wdrożonego p
 
 1. potraktować `full_book_alignment.json` jako wejściowy artifact alignmentu
 2. oprzeć selekcję `free` na właściwym `familiarity_ratio`, a nie tylko na trybie `all familiar`
-3. dodać jawne diagnostyki overlapów i deterministycznej unii gratisów do planu
-4. zacząć materializować `intro_annotations` i `lemma_index` z wybranych kandydatów
-5. podłączyć loader dla `config/hybridization_config.yaml`
-6. nie wracać już do domykania alignmentu, chyba że wyjdzie konkretny błąd jakościowy w downstream
+3. stroić krzywą `g(x)` i ranking budżetowy już na właściwej semantyce `G(x) = ∫ g`
+4. dodać jawne diagnostyki overlapów i deterministycznej unii gratisów do planu
+5. zacząć materializować `intro_annotations` i `lemma_index` z wybranych kandydatów
+6. rozszerzyć model configu o brakujące elementy specyfikacji, np. `familiarity_ratio` i `future_target_exposure`
+7. nie wracać już do domykania alignmentu, chyba że wyjdzie konkretny błąd jakościowy w downstream
 
 ## Krótkie ostrzeżenia dla kolejnego agenta
 
