@@ -16,3 +16,9 @@ build/
 *.out
 *.pdf
 *.html
+__pycache__/
+*.pyc
+.env
+.venv
+.idea
+
