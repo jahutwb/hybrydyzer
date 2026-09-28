@@ -1,5 +1,15 @@
 # hybrydyzer
 
+## Portfolio overview
+
+A Python 3.12+ NLP pipeline for source-to-target literary text hybridization, with a focus on Polish-Czech alignment. The system covers ingest, corpus normalization, hierarchical alignment, hybridization policy, notes/glossary generation, rendering, reporting, and automated verification.
+
+The repository is structured for reviewable AI-assisted development: explicit specs, schemas, tests, handoff documents, profiling artifacts, and local instructions for coding agents. The emphasis is on reproducibility, transparent decisions, and verifiable outputs rather than opaque one-shot generation.
+
+**Core stack:** Python, Pydantic, PyYAML, pytest, mypy (strict), Ruff, optional sentence-transformers.
+
+---
+
 Repozytorium startowe do implementacji ogólnego systemu hybrydyzacji tekstów `source→target`, ze szczególnym naciskiem na pary języków słowiańskich.
 
 ## Cel
