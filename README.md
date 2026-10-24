@@ -1,5 +1,7 @@
 # hybrydyzer
 
+> **Status: archiwalne repozytorium.** To wczesniejsza, eksperymentalna wersja silnika. Nowszy kod jest rozwijany pod nazwa `hybrydyzer-next` i nie znajduje sie obecnie na tym koncie GitHub. Dzialajacy czytnik oparty na tej idei: [Przeslowo](https://przeslowo.pl). Ponizszy opis dotyczy historycznego etapu prac.
+
 ## Portfolio overview
 
 A Python 3.12+ NLP pipeline for source-to-target literary text hybridization, with a focus on Polish-Czech alignment. The system covers ingest, corpus normalization, hierarchical alignment, hybridization policy, notes/glossary generation, rendering, reporting, and automated verification.
