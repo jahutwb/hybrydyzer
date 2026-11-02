@@ -1,6 +1,6 @@
 # hybrydyzer
 
-> **Status: archiwalne repozytorium.** To wczesniejsza, eksperymentalna wersja silnika. Nowszy kod jest rozwijany pod nazwa `hybrydyzer-next` i nie znajduje sie obecnie na tym koncie GitHub. Dzialajacy czytnik oparty na tej idei: [Przeslowo](https://przeslowo.pl). Ponizszy opis dotyczy historycznego etapu prac.
+> **Historical NLP pipeline.** This repository preserves an earlier experimental implementation. Current engine development is private. The current reading product is [Przesłowo](https://przeslowo.pl); for a runnable historical UI example, see [szwejk-reader](https://github.com/jahutwb/szwejk-reader). The documentation below describes this earlier stage.
 
 ## Portfolio overview
 
@@ -50,7 +50,7 @@ Pierwszym deploymentem ma być "Szwejk", ale jako zestaw profili wdrożeniowych,
 4. zamrozić modele danych z `schemas/`
 5. dopiero potem pisać logikę wykonawczą
 
-Pierwszy konkretny task jest opisany w [docs/first_implementation_task.md](/home/jahu/PycharmProjects/hybrydyzer/docs/first_implementation_task.md).
+Pierwszy konkretny task jest opisany w [docs/first_implementation_task.md](docs/first_implementation_task.md).
 
 ## Stan repo
 
@@ -70,7 +70,7 @@ Zaawansowanie implementacji:
 
 Najlepszy punkt wejścia dla kolejnego agenta to aktualny handoff:
 
-- [docs/current_status.md](/home/jahu/PycharmProjects/hybrydyzer/docs/current_status.md)
+- [docs/current_status.md](docs/current_status.md)
 
 Ten dokument opisuje:
 
